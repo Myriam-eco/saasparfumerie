@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ivoire: #f7f5f0;
+  --color-ivoire-2: #efebe3;
+  --color-sable: #e4ddd0;
+  --color-encre: #141311;
+  --color-encre-2: #2a2724;
+  --color-gris: #6f6a62;
+  --color-gris-clair: #a39d93;
+  --color-or: #a8864d;
+  --color-or-clair: #d9c39a;
+  --color-or-pale: #f3ead9;
+  --color-vert: #3d6b4f;
+  --color-vert-pale: #e3eee6;
+  --color-rouge: #a23b2c;
+  --color-rouge-pale: #f6e1dc;
+  --color-ambre: #9a6a14;
+  --color-ambre-pale: #f7ecd5;
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-cormorant), ui-serif, Georgia, serif;
+}
+
+@layer base {
+  html { color-scheme: light; }
+  body {
+    background: var(--color-ivoire);
+    color: var(--color-encre);
+    font-family: var(--font-sans);
+    font-feature-settings: "tnum" 1, "cv11" 1;
+  }
+  h1, h2, h3 { font-family: var(--font-display); font-weight: 500; letter-spacing: 0.01em; }
+  :focus-visible { outline: 2px solid var(--color-or); outline-offset: 2px; }
+}
+
+@layer components {
+  .carte { @apply rounded-2xl border border-sable bg-white/80 shadow-[0_1px_0_rgba(20,19,17,0.03)]; }
+  .surtitre { @apply text-[11px] font-medium uppercase tracking-[0.18em] text-gris; }
+  .btn-primaire { @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50 bg-encre text-ivoire hover:bg-encre-2; }
+  .btn-or { @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50 bg-or text-white hover:bg-[#8f7240]; }
+  .btn-secondaire { @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50 border border-sable bg-white text-encre hover:bg-ivoire-2; }
+  .btn-discret { @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50 text-gris hover:bg-ivoire-2 hover:text-encre; }
+  .champ { @apply w-full rounded-xl border border-sable bg-white px-3 py-2 text-sm text-encre placeholder:text-gris-clair focus:border-or focus:outline-none focus:ring-2 focus:ring-or/20; }
+  .etiquette { @apply mb-1 block text-xs font-medium text-gris; }
+  .tableau { @apply w-full text-sm; }
+  .tableau thead th { @apply border-b border-sable px-4 py-3 text-left text-[11px] font-medium uppercase tracking-[0.12em] text-gris; }
+  .tableau tbody td { @apply border-b border-ivoire-2 px-4 py-3 align-middle; }
+  .tableau tbody tr:last-child td { @apply border-b-0; }
+  .tableau tbody tr { @apply transition-colors hover:bg-ivoire/70; }
+  .pastille { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium; }
+}

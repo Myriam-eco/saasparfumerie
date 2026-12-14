@@ -1,0 +1,13 @@
+import type { MetadataRoute } from "next";
+
+export default function manifest(): MetadataRoute.Manifest {
+  return {
+    name: "Gamalion · Gestion",
+    short_name: "Gamalion",
+    start_url: "/",
+    display: "standalone",
+    background_color: "#f7f5f0",
+    theme_color: "#141311",
+    icons: [{ src: "/icon.svg", sizes: "any", type: "image/svg+xml" }],
+  };
+}

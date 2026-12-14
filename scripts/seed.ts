@@ -1,0 +1,368 @@
+/**
+ * Données de démonstration Maison Gamalion.
+ * Le catalogue et les prix viennent du site maisongamalion.fr (décembre 2026).
+ * Les ventes, stocks, fournisseurs et coûts de revient sont SIMULÉS pour la démonstration.
+ *
+ * Usage : npm run db:seed   (vide puis remplit la base)
+ */
+import { drizzle } from "drizzle-orm/postgres-js";
+import postgres from "postgres";
+import bcrypt from "bcryptjs";
+import { sql } from "drizzle-orm";
+import * as schema from "../src/db/schema";
+
+const client = postgres(process.env.DATABASE_URL!, { max: 1 });
+const db = drizzle(client, { schema });
+
+// Générateur pseudo-aléatoire déterministe pour des données reproductibles
+let graine = 20261214;
+const rnd = () => ((graine = (graine * 1664525 + 1013904223) % 4294967296) / 4294967296);
+const choix = <T,>(t: T[]) => t[Math.floor(rnd() * t.length)];
+const pondere = <T,>(t: [T, number][]) => {
+  const total = t.reduce((s, [, p]) => s + p, 0);
+  let r = rnd() * total;
+  for (const [v, p] of t) if ((r -= p) <= 0) return v;
+  return t[t.length - 1][0];
+};
+
+const TVA = 0.2;
+const ht = (ttc: number) => Math.round(ttc / (1 + TVA));
+
+async function main() {
+  console.log("Nettoyage…");
+  await db.execute(sql`truncate table journal, commande_achat_lignes, commandes_achat, fournisseurs, vente_lignes, ventes, clients,
+    transfert_lignes, transferts, mouvements, stocks, nomenclatures, variantes, produits, gammes, user_lieux, users, lieux, societes restart identity cascade`);
+
+  // ---------- Sociétés et lieux ----------
+  const [paris, parfums] = await db.insert(schema.societes).values([
+    { nom: "Gamalion Paris", siren: "940777162", adresse: "23 rue du Capitaine Dreyfus, 93100 Montreuil" },
+    { nom: "Parfums Maison Gamalion", siren: "979616661", adresse: "13 rue Léopold Survage, 94000 Créteil" },
+  ]).returning();
+
+  const lieuxRows = await db.insert(schema.lieux).values([
+    { nom: "Boutique Montreuil", type: "boutique", societeId: paris.id, adresse: "23 rue du Capitaine Dreyfus", ville: "Montreuil" },
+    { nom: "Atelier et réserve", type: "atelier", societeId: parfums.id, adresse: "13 rue Léopold Survage", ville: "Créteil" },
+    { nom: "E-shop", type: "eshop", societeId: parfums.id, ville: "En ligne" },
+    { nom: "Dépôt revendeur (exemple)", type: "depot_revendeur", societeId: parfums.id, ville: "Paris" },
+  ]).returning();
+  const [boutique, atelier, eshop, depot] = lieuxRows;
+
+  // ---------- Équipe (comptes de démonstration) ----------
+  const hash = await bcrypt.hash("Gamalion2026!", 10);
+  const usersRows = await db.insert(schema.users).values([
+    { nom: "Direction Gamalion", email: "direction@gamalion.fr", passwordHash: hash, role: "dirigeant" },
+    { nom: "Responsable Montreuil", email: "montreuil@gamalion.fr", passwordHash: hash, role: "responsable" },
+    { nom: "Conseiller Montreuil", email: "conseil@gamalion.fr", passwordHash: hash, role: "conseiller" },
+    { nom: "Logistique", email: "logistique@gamalion.fr", passwordHash: hash, role: "logistique" },
+    { nom: "Cabinet comptable", email: "compta@gamalion.fr", passwordHash: hash, role: "comptable" },
+  ]).returning();
+  const [direction, responsable, conseiller] = usersRows;
+  await db.insert(schema.userLieux).values([
+    { userId: responsable.id, lieuId: boutique.id },
+    { userId: conseiller.id, lieuId: boutique.id },
+  ]);
+
+  // ---------- Catalogue (source : maisongamalion.fr) ----------
+  const [promesse, yelimane, coffrets, maison] = await db.insert(schema.gammes).values([
+    { nom: "La Promesse du Lion", description: "Six extraits de parfum composés par Emna Doghri.", ordre: 1 },
+    { nom: "Yélimané", description: "Collection inspirée des matières et rituels d'Afrique de l'Ouest.", ordre: 2 },
+    { nom: "Coffrets", description: "Coffrets découverte et coffrets à composer.", ordre: 3 },
+    { nom: "Maison et voiture", description: "Sprays d'intérieur, bâtonnets, diffuseurs et recharges.", ordre: 4 },
+  ]).returning();
+
+  type V = { format: string; ml?: number; prix: number; cout: number; seuil: number; revendeur?: number };
+  const parfumsDef: { nom: string; gamme: number; nez: string; tete?: string; coeur?: string; fond?: string; desc: string; v: V[]; code: string; poids: number }[] = [];
+  const promesseFormats = (): V[] => [
+    { format: "100 ml", ml: 100, prix: 19000, cout: 3400, seuil: 4, revendeur: 9500 },
+    { format: "50 ml", ml: 50, prix: 12000, cout: 2300, seuil: 4, revendeur: 6000 },
+    { format: "15 ml", ml: 15, prix: 4900, cout: 950, seuil: 6, revendeur: 2450 },
+    { format: "2 ml", ml: 2, prix: 600, cout: 140, seuil: 40 },
+  ];
+  const yelFormats = (p100: number, p15: number): V[] => [
+    { format: "100 ml", ml: 100, prix: p100, cout: Math.round(p100 * 0.19), seuil: 3, revendeur: Math.round(p100 / 2) },
+    { format: "15 ml", ml: 15, prix: p15, cout: Math.round(p15 * 0.2), seuil: 6, revendeur: Math.round(p15 / 2) },
+    { format: "2 ml", ml: 2, prix: 800, cout: 160, seuil: 40 },
+  ];
+  for (const [nom, code, desc, poids] of [
+    ["Sublime Saison", "SUB", "Un verger en plein épanouissement, du matin au soir.", 1.0],
+    ["L'Heure Dorée", "HDO", "La lumière chaude d'une fin de journée ensoleillée.", 1.3],
+    ["Jardin Secret", "JAR", "Un jardin caché où fruits et fleurs s'entrelacent.", 1.0],
+    ["Noble Caractère", "NOB", "Boisé et épicé, une élégance intemporelle.", 1.2],
+    ["Palmier Royal", "PAL", "Boisé, fruité et épicé, inspiré des palmeraies du Golfe.", 1.1],
+    ["Éclat de Rubis", "RUB", "Une énergie éclatante et un sillage lumineux.", 0.9],
+  ] as const) {
+    parfumsDef.push({ nom, code, gamme: promesse.id, nez: "Emna Doghri", desc, v: promesseFormats(), poids });
+  }
+  parfumsDef.push(
+    { nom: "Tombouctou", code: "TOM", gamme: yelimane.id, nez: "Chris Maurice", fond: "Encens thiouraye", desc: "Autour du thiouraye, l'encens ancestral, en hommage à Mansa Moussa.", v: yelFormats(27000, 6900), poids: 1.2 },
+    { nom: "Bissap Niogomera", code: "BIS", gamme: yelimane.id, nez: "Chris Maurice", coeur: "Hibiscus rouge", desc: "L'hibiscus rouge du bissap, vif puis enveloppant.", v: yelFormats(25000, 5900), poids: 1.0 },
+    { nom: "Gingembre Nianiela", code: "GIN", gamme: yelimane.id, nez: "Emna Doghri", tete: "Gingembre", desc: "Un hommage au village maternel du fondateur.", v: yelFormats(25000, 5900), poids: 0.9 },
+  );
+
+  type Ref = { id: number; prix: number; cout: number; poids: number; ml?: number; nom: string; revendeur?: number };
+  const vendables: Ref[] = [];
+  const echantillons2ml: Ref[] = [];
+  const parSku = new Map<string, Ref>();
+
+  for (const p of parfumsDef) {
+    const [prod] = await db.insert(schema.produits).values({
+      gammeId: p.gamme, nom: p.nom, type: "parfum", nez: p.nez, notesTete: p.tete, notesCoeur: p.coeur, notesFond: p.fond, description: p.desc,
+    }).returning();
+    for (const v of p.v) {
+      const sku = `GAM-${p.code}-${v.ml}`;
+      const [row] = await db.insert(schema.variantes).values({
+        produitId: prod.id, format: v.format, contenanceMl: v.ml, sku, prixTtc: v.prix, prixRevendeurHt: v.revendeur, coutRevient: v.cout, seuilAlerte: v.seuil,
+      }).returning();
+      const ref = { id: row.id, prix: v.prix, cout: v.cout, ml: v.ml, nom: `${p.nom} ${v.format}`, revendeur: v.revendeur,
+        poids: p.poids * (v.ml === 100 ? 1 : v.ml === 50 ? 0.7 : v.ml === 15 ? 1.1 : 0.5) };
+      parSku.set(sku, ref);
+      if (v.ml === 2) echantillons2ml.push(ref); else vendables.push(ref);
+    }
+  }
+
+  const autres: { nom: string; type: "coffret" | "maison" | "voiture"; gamme: number; sku: string; format: string; prix: number; cout: number; seuil: number; poids: number; ml?: number; desc?: string }[] = [
+    { nom: "Coffret découverte La Promesse du Lion", type: "coffret", gamme: coffrets.id, sku: "GAM-COF-PDL", format: "6 x 2 ml", prix: 2990, cout: 1100, seuil: 5, poids: 0.8 },
+    { nom: "Coffret découverte Yélimané", type: "coffret", gamme: coffrets.id, sku: "GAM-COF-YEL", format: "3 x 2 ml", prix: 3990, cout: 900, seuil: 5, poids: 0.6 },
+    { nom: "Coffret spray", type: "coffret", gamme: coffrets.id, sku: "GAM-COF-SPR", format: "Coffret", prix: 2990, cout: 900, seuil: 4, poids: 0.3 },
+    { nom: "Coffret à composer La Promesse du Lion", type: "coffret", gamme: coffrets.id, sku: "GAM-CAC-PDL", format: "3 x 15 ml", prix: 12000, cout: 3200, seuil: 0, poids: 0.3, desc: "Composé à la demande : sort 3 flacons de 15 ml du stock." },
+    ...["Vanille Ambre", "Musc Jasmin", "Pomme Orange", "Coco Violette", "Framboise Bergamote", "Anis Musc", "Cassis Patchouli"].map((n, i) => ({
+      nom: `Spray d'intérieur ${n}`, type: "maison" as const, gamme: maison.id, sku: `GAM-SPR-${String(i + 1).padStart(2, "0")}`, format: "Spray", prix: 990, cout: 250, seuil: 10, poids: 0.35,
+    })),
+    { nom: "Bâtonnets parfumés", type: "maison", gamme: maison.id, sku: "GAM-BAT-01", format: "Coffret", prix: 4490, cout: 1100, seuil: 4, poids: 0.3 },
+    ...["Noir", "Gris", "Or"].map((c) => ({ nom: `Diffuseur voiture et maison ${c}`, type: "voiture" as const, gamme: maison.id, sku: `GAM-DIF-${c.toUpperCase()}`, format: "Diffuseur", prix: 8900, cout: 2600, seuil: 3, poids: 0.15 })),
+    ...["Musc Jasmin", "Vanille Ambre", "Coco Violette"].flatMap((n, i) => [
+      { nom: `Recharge ${n}`, type: "voiture" as const, gamme: maison.id, sku: `GAM-REC-${i + 1}-120`, format: "120 ml", ml: 120, prix: 3990, cout: 900, seuil: 4, poids: 0.15 },
+      { nom: `Recharge ${n}`, type: "voiture" as const, gamme: maison.id, sku: `GAM-REC-${i + 1}-15`, format: "15 ml", ml: 15, prix: 1200, cout: 300, seuil: 6, poids: 0.2 },
+    ]),
+  ];
+  const produitsCache = new Map<string, number>();
+  for (const a of autres) {
+    let prodId = produitsCache.get(a.nom);
+    if (!prodId) {
+      const [prod] = await db.insert(schema.produits).values({ gammeId: a.gamme, nom: a.nom, type: a.type, description: a.desc }).returning();
+      prodId = prod.id;
+      produitsCache.set(a.nom, prodId);
+    }
+    const [row] = await db.insert(schema.variantes).values({
+      produitId: prodId, format: a.format, contenanceMl: a.ml, sku: a.sku, prixTtc: a.prix, coutRevient: a.cout, seuilAlerte: a.seuil, prixRevendeurHt: Math.round(a.prix / 2.4),
+    }).returning();
+    const ref = { id: row.id, prix: a.prix, cout: a.cout, poids: a.poids, nom: `${a.nom} ${a.format}` };
+    parSku.set(a.sku, ref);
+    vendables.push(ref);
+  }
+
+  // Nomenclature : le coffret à composer consomme 3 flacons de 15 ml (L'Heure Dorée, Noble Caractère, Palmier Royal par défaut)
+  const cac = parSku.get("GAM-CAC-PDL")!;
+  await db.insert(schema.nomenclatures).values(
+    ["GAM-HDO-15", "GAM-NOB-15", "GAM-PAL-15"].map((s) => ({ kitVarianteId: cac.id, composantVarianteId: parSku.get(s)!.id, quantite: 1 })),
+  );
+  const nomencl = new Map<number, number[]>([[cac.id, ["GAM-HDO-15", "GAM-NOB-15", "GAM-PAL-15"].map((s) => parSku.get(s)!.id)]]);
+  const echantillonDe = new Map<number, number>();
+  for (const p of parfumsDef) for (const ml of [100, 50, 15]) {
+    const v = parSku.get(`GAM-${p.code}-${ml}`);
+    const e = parSku.get(`GAM-${p.code}-2`);
+    if (v && e) echantillonDe.set(v.id, e.id);
+  }
+
+  // ---------- Clients ----------
+  const prenoms = ["Awa", "Moussa", "Claire", "Yanis", "Fatou", "Julien", "Inès", "Karim", "Sophie", "Ibrahima", "Léa", "Omar", "Camille", "Aminata", "Thomas", "Nadia", "Hugo", "Salimata", "Lucas", "Mariam"];
+  const noms = ["Diallo", "Martin", "Traoré", "Bernard", "Keita", "Dubois", "Coulibaly", "Laurent", "Camara", "Moreau", "Sissoko", "Lefèvre", "Konaté", "Girard", "Touré"];
+  const villes = ["Montreuil", "Paris 11e", "Vincennes", "Bagnolet", "Paris 20e", "Romainville", "Créteil", "Saint-Mandé", "Lyon", "Marseille", "Bordeaux", "Lille"];
+  const clientsRows = await db.insert(schema.clients).values(
+    Array.from({ length: 180 }, (_, i) => {
+      const prenom = choix(prenoms), nom = choix(noms);
+      return { nom: `${prenom} ${nom}`, email: `client${i + 1}@exemple.fr`, ville: choix(villes), consentementMarketing: rnd() < 0.55 };
+    }),
+  ).returning();
+  const revendeursRows = await db.insert(schema.clients).values([
+    { nom: "Concept-store partenaire (exemple)", email: "contact@revendeur-exemple.fr", ville: "Paris", estRevendeur: true },
+    { nom: "Parfumerie de niche partenaire (exemple)", email: "achat@niche-exemple.fr", ville: "Lyon", estRevendeur: true },
+  ]).returning();
+
+  // ---------- Fournisseurs (exemples génériques) ----------
+  const fournisseursRows = await db.insert(schema.fournisseurs).values([
+    { nom: "Laboratoire de composition (exemple)", categorie: "Jus et concentrés", ville: "Grasse", delaiJours: 30, conditionsPaiement: "30 jours fin de mois", contact: "Service client", email: "commandes@labo-exemple.fr" },
+    { nom: "Verrerie flacons recyclés (exemple)", categorie: "Flacons", ville: "Normandie", delaiJours: 45, conditionsPaiement: "50 % à la commande", email: "ventes@verrerie-exemple.fr" },
+    { nom: "Bouchons bois naturel (exemple)", categorie: "Bouchons", ville: "Jura", delaiJours: 35, conditionsPaiement: "30 jours", email: "contact@bouchons-exemple.fr" },
+    { nom: "Cartonnage étuis certifiés (exemple)", categorie: "Étuis et coffrets", ville: "Île-de-France", delaiJours: 21, conditionsPaiement: "30 jours", email: "devis@etuis-exemple.fr" },
+    { nom: "Conditionneur sous-traitant (exemple)", categorie: "Conditionnement", ville: "Grasse", delaiJours: 15, conditionsPaiement: "À réception", email: "prod@conditionnement-exemple.fr" },
+    { nom: "Transporteur (exemple)", categorie: "Logistique", ville: "Île-de-France", delaiJours: 2, conditionsPaiement: "Prélèvement mensuel" },
+  ]).returning();
+
+  // ---------- Ventes simulées depuis l'ouverture ----------
+  console.log("Simulation des ventes…");
+  const fin = new Date();
+  // Début d'activité de la boutique : février 2025 (création de Gamalion Paris)
+  const debut = new Date(2025, 1, 7);
+  type LigneSim = { ref: Ref; q: number; prix: number };
+  type VenteSim = { date: Date; canal: "boutique" | "eshop" | "revendeur" | "salon"; lieuId: number; clientId: number | null; lignes: LigneSim[]; paiement: string; statut: "payee" | "a_payer" };
+  const ventesSim: VenteSim[] = [];
+  const poidsVendables = vendables.map((v) => [v, v.poids] as [Ref, number]);
+  const saison = (m: number) => [0.8, 1.15, 0.85, 0.9, 1.0, 1.05, 0.85, 0.7, 0.9, 1.0, 1.25, 1.9][m];
+
+  for (let d = new Date(debut); d <= fin; d.setDate(d.getDate() + 1)) {
+    const jour = d.getDay();
+    const anciennete = (d.getTime() - debut.getTime()) / (fin.getTime() - debut.getTime());
+    const croissance = 0.75 + 0.6 * anciennete;
+    const s = saison(d.getMonth()) * croissance;
+    const ouvert = jour >= 2 && jour <= 6;
+    const nbBoutique = ouvert ? Math.round((jour === 6 ? 5 : 3) * s * (0.6 + rnd() * 0.8)) : 0;
+    const nbEshop = Math.round(1.6 * s * (0.4 + rnd() * 1.2));
+    const add = (canal: VenteSim["canal"], lieuId: number, heureMin: number, heureMax: number) => {
+      const nLignes = pondere([[1, 70], [2, 24], [3, 6]] as [number, number][]);
+      const lignes: LigneSim[] = [];
+      for (let i = 0; i < nLignes; i++) {
+        const ref = pondere(poidsVendables);
+        if (lignes.some((l) => l.ref.id === ref.id)) continue;
+        lignes.push({ ref, q: rnd() < 0.08 ? 2 : 1, prix: ref.prix });
+      }
+      const date = new Date(d);
+      date.setHours(heureMin + Math.floor(rnd() * (heureMax - heureMin)), Math.floor(rnd() * 60));
+      if (date > fin) return;
+      ventesSim.push({
+        date, canal, lieuId, lignes, statut: "payee",
+        clientId: rnd() < (canal === "eshop" ? 1 : 0.45) ? choix(clientsRows).id : null,
+        paiement: canal === "eshop" ? "Shopify Payments" : pondere([["Carte bancaire", 82], ["Espèces", 10], ["Virement", 8]] as [string, number][]),
+      });
+    };
+    for (let i = 0; i < nbBoutique; i++) add("boutique", boutique.id, 11, 19);
+    for (let i = 0; i < nbEshop; i++) add("eshop", eshop.id, 7, 23);
+    // Commande revendeur environ deux fois par mois
+    if (rnd() < 0.065) {
+      const rev = choix(revendeursRows);
+      const lignes: LigneSim[] = vendables.filter((v) => v.revendeur && v.nom.match(/100 ml|15 ml|50 ml/)).filter(() => rnd() < 0.35)
+        .map((ref) => ({ ref, q: 2 + Math.floor(rnd() * 4), prix: Math.round(ref.revendeur! * (1 + TVA)) }));
+      if (lignes.length) {
+        const date = new Date(d); date.setHours(10, 0);
+        ventesSim.push({ date, canal: "revendeur", lieuId: atelier.id, clientId: rev.id, lignes, paiement: "Virement", statut: anciennete > 0.95 ? "a_payer" : "payee" });
+      }
+    }
+  }
+  // Salon de décembre dernier
+  const salonDate = new Date(fin.getFullYear() - 1, 11, 6);
+  for (let i = 0; i < 25; i++) {
+    const ref = pondere(poidsVendables);
+    const date = new Date(salonDate); date.setHours(12 + Math.floor(rnd() * 7));
+    ventesSim.push({ date, canal: "salon", lieuId: atelier.id, clientId: null, lignes: [{ ref, q: 1, prix: ref.prix }], paiement: "Carte bancaire", statut: "payee" });
+  }
+  ventesSim.sort((a, b) => a.date.getTime() - b.date.getTime());
+
+  // Consommation par variante et lieu, pour calculer un stock initial cohérent
+  const conso = new Map<string, number>();
+  const k = (v: number, l: number) => `${v}:${l}`;
+  const consommer = (v: number, l: number, q: number) => conso.set(k(v, l), (conso.get(k(v, l)) ?? 0) + q);
+  for (const vs of ventesSim) for (const l of vs.lignes) {
+    const comps = nomencl.get(l.ref.id);
+    if (comps) comps.forEach((c) => consommer(c, vs.lieuId, l.q)); else consommer(l.ref.id, vs.lieuId, l.q);
+    const e = echantillonDe.get(l.ref.id);
+    if (e) consommer(e, vs.lieuId, 2 * l.q);
+  }
+
+  // Stock initial (inventaire d'ouverture) = consommation + stock final visé
+  console.log("Stocks initiaux…");
+  const toutesVariantes = await db.select().from(schema.variantes);
+  const mouvementsInit: (typeof schema.mouvements.$inferInsert)[] = [];
+  const stocksInit = new Map<string, number>();
+  const dateOuverture = new Date(debut.getTime() - 86400000);
+  for (const v of toutesVariantes) {
+    if (nomencl.has(v.id)) continue;
+    for (const lieu of [boutique, atelier, eshop, depot]) {
+      const c = conso.get(k(v.id, lieu.id)) ?? 0;
+      let cible: number;
+      if (lieu.id === atelier.id) cible = Math.round(v.seuilAlerte * (2 + rnd() * 4));
+      else if (lieu.id === depot.id) cible = v.contenanceMl && v.contenanceMl >= 15 && rnd() < 0.5 ? 1 + Math.floor(rnd() * 3) : 0;
+      else cible = rnd() < 0.12 ? Math.floor(rnd() * v.seuilAlerte) : v.seuilAlerte + Math.floor(rnd() * v.seuilAlerte * 2);
+      const q = c + cible;
+      if (q <= 0) continue;
+      stocksInit.set(k(v.id, lieu.id), q);
+      mouvementsInit.push({ varianteId: v.id, lieuId: lieu.id, quantite: q, type: "inventaire", reference: "INV-OUVERTURE", motif: "Inventaire d'ouverture", userId: direction.id, date: dateOuverture });
+    }
+  }
+  for (let i = 0; i < mouvementsInit.length; i += 500) await db.insert(schema.mouvements).values(mouvementsInit.slice(i, i + 500));
+
+  // Insertion des ventes et des mouvements
+  console.log(`Insertion de ${ventesSim.length} ventes…`);
+  const stockFinal = new Map(stocksInit);
+  const annees = new Map<number, number>();
+  const BATCH = 400;
+  for (let b = 0; b < ventesSim.length; b += BATCH) {
+    const lot = ventesSim.slice(b, b + BATCH);
+    const ventesVals = lot.map((vs) => {
+      const a = vs.date.getFullYear();
+      const n = (annees.get(a) ?? 0) + 1; annees.set(a, n);
+      const totalTtc = vs.lignes.reduce((s, l) => s + l.prix * l.q, 0);
+      const coutTotal = vs.lignes.reduce((s, l) => s + l.ref.cout * l.q, 0);
+      return {
+        numero: `V-${a}-${String(n).padStart(5, "0")}`, date: vs.date, canal: vs.canal, lieuId: vs.lieuId, clientId: vs.clientId,
+        userId: vs.canal === "boutique" ? choix([responsable.id, conseiller.id]) : null,
+        totalTtc, totalHt: ht(totalTtc), coutTotal, statut: vs.statut, moyenPaiement: vs.paiement,
+        source: vs.canal === "eshop" ? "shopify" : vs.canal === "revendeur" ? "manuel" : "caisse",
+      };
+    });
+    const inserted = await db.insert(schema.ventes).values(ventesVals).returning({ id: schema.ventes.id, numero: schema.ventes.numero });
+    const lignesVals: (typeof schema.venteLignes.$inferInsert)[] = [];
+    const mvts: (typeof schema.mouvements.$inferInsert)[] = [];
+    lot.forEach((vs, i) => {
+      const { id, numero } = inserted[i];
+      for (const l of vs.lignes) {
+        lignesVals.push({ venteId: id, varianteId: l.ref.id, quantite: l.q, prixUnitaireTtc: l.prix, coutUnitaire: l.ref.cout });
+        const comps = nomencl.get(l.ref.id);
+        for (const c of comps ?? [l.ref.id]) {
+          mvts.push({ varianteId: c, lieuId: vs.lieuId, quantite: -l.q, type: "vente", reference: numero, date: vs.date, motif: comps ? "Composant de coffret" : null });
+          stockFinal.set(k(c, vs.lieuId), (stockFinal.get(k(c, vs.lieuId)) ?? 0) - l.q);
+        }
+        const e = echantillonDe.get(l.ref.id);
+        if (e) {
+          mvts.push({ varianteId: e, lieuId: vs.lieuId, quantite: -2 * l.q, type: "echantillon", reference: numero, date: vs.date, motif: "2 échantillons offerts par parfum" });
+          stockFinal.set(k(e, vs.lieuId), (stockFinal.get(k(e, vs.lieuId)) ?? 0) - 2 * l.q);
+        }
+      }
+    });
+    await db.insert(schema.venteLignes).values(lignesVals);
+    for (let i = 0; i < mvts.length; i += 1000) await db.insert(schema.mouvements).values(mvts.slice(i, i + 1000));
+  }
+  const stockRows = [...stockFinal.entries()].map(([key, quantite]) => {
+    const [varianteId, lieuId] = key.split(":").map(Number);
+    return { varianteId, lieuId, quantite };
+  });
+  for (let i = 0; i < stockRows.length; i += 500) await db.insert(schema.stocks).values(stockRows.slice(i, i + 500));
+
+  // ---------- Achats ----------
+  console.log("Commandes d'achat…");
+  const [labo, verrerie, bouchons, etuis] = fournisseursRows;
+  const anneeCourante = fin.getFullYear();
+  const cmd = async (numero: number, f: typeof labo, statut: "brouillon" | "envoyee" | "partielle" | "recue", joursAvant: number, lignes: { designation: string; varianteSku?: string; q: number; recu: number; pu: number }[]) => {
+    const date = new Date(fin.getTime() - joursAvant * 86400000);
+    const prevue = new Date(date.getTime() + (f.delaiJours ?? 30) * 86400000);
+    const [c] = await db.insert(schema.commandesAchat).values({
+      numero: `CA-${anneeCourante}-${String(numero).padStart(5, "0")}`, fournisseurId: f.id, lieuId: atelier.id, date, datePrevue: prevue.toISOString().slice(0, 10),
+      statut, totalHt: lignes.reduce((s, l) => s + l.q * l.pu, 0), userId: direction.id,
+    }).returning();
+    await db.insert(schema.commandeAchatLignes).values(lignes.map((l) => ({
+      commandeId: c.id, designation: l.designation, varianteId: l.varianteSku ? parSku.get(l.varianteSku)!.id : null, quantite: l.q, quantiteRecue: l.recu, prixUnitaireHt: l.pu,
+    })));
+  };
+  await cmd(1, verrerie, "recue", 120, [{ designation: "Flacon verre recyclé 100 ml", q: 1000, recu: 1000, pu: 210 }, { designation: "Flacon verre recyclé 15 ml", q: 1500, recu: 1500, pu: 95 }]);
+  await cmd(2, bouchons, "recue", 95, [{ designation: "Bouchon bois naturel 100 ml", q: 1000, recu: 1000, pu: 140 }]);
+  await cmd(3, etuis, "partielle", 40, [{ designation: "Étui La Promesse du Lion 100 ml", q: 600, recu: 300, pu: 85 }, { designation: "Étui Yélimané 100 ml", q: 300, recu: 0, pu: 110 }]);
+  await cmd(4, labo, "envoyee", 12, [{ designation: "Concentré Tombouctou (kg)", q: 4, recu: 0, pu: 42000 }, { designation: "Concentré L'Heure Dorée (kg)", q: 5, recu: 0, pu: 31000 }]);
+  await cmd(5, fournisseursRows[4], "brouillon", 1, [
+    { designation: "Conditionnement L'Heure Dorée 100 ml", varianteSku: "GAM-HDO-100", q: 60, recu: 0, pu: 1200 },
+    { designation: "Conditionnement Noble Caractère 50 ml", varianteSku: "GAM-NOB-50", q: 40, recu: 0, pu: 900 },
+  ]);
+
+  // ---------- Un transfert en cours ----------
+  const [tr] = await db.insert(schema.transferts).values({
+    numero: `TR-${anneeCourante}-00001`, sourceLieuId: atelier.id, destLieuId: boutique.id, statut: "en_cours", userId: direction.id, notes: "Réassort avant les fêtes",
+    date: new Date(fin.getTime() - 86400000),
+  }).returning();
+  await db.insert(schema.transfertLignes).values([
+    { transfertId: tr.id, varianteId: parSku.get("GAM-HDO-100")!.id, quantite: 4 },
+    { transfertId: tr.id, varianteId: parSku.get("GAM-TOM-100")!.id, quantite: 3 },
+  ]);
+
+  console.log("Terminé. Connexion : direction@gamalion.fr / Gamalion2026!");
+  await client.end();
+}
+
+main().catch(async (e) => { console.error(e); await client.end(); process.exit(1); });
