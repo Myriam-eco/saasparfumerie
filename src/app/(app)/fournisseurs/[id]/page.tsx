@@ -11,6 +11,7 @@ import { FormAction } from "@/components/form-action";
 import { ChampsFournisseur } from "@/components/champs-fournisseur";
 import { modifierFournisseur } from "@/actions/achats";
 import { STATUT_COMMANDE } from "@/lib/statuts";
+import { SuiviFournisseur } from "@/components/suivi-fournisseur";
 
 export default async function FournisseurPage({ params }: PageProps<"/fournisseurs/[id]">) {
   const user = await requirePermission("fournisseurs");
@@ -45,7 +46,10 @@ export default async function FournisseurPage({ params }: PageProps<"/fournisseu
                 {commandes.map((c) => (
                   <tr key={c.id}>
                     <td><Link href={`/achats/${c.id}`} className="hover:text-or">{c.numero}</Link><p className="text-xs text-gris">{dateCourte(c.date)}</p></td>
-                    <td><Pastille ton={STATUT_COMMANDE[c.statut].ton}>{STATUT_COMMANDE[c.statut].label}</Pastille></td>
+                    <td>
+                      <Pastille ton={STATUT_COMMANDE[c.statut].ton}>{STATUT_COMMANDE[c.statut].label}</Pastille>
+                      {c.confirmeeLe && c.statut !== "recue" && <p className="mt-1 text-xs text-vert">Confirmée{c.dateConfirmee ? ` pour le ${dateCourte(c.dateConfirmee)}` : ""}</p>}
+                    </td>
                     <td className="text-right">{eur(c.totalHt)}</td>
                   </tr>
                 ))}
@@ -53,6 +57,9 @@ export default async function FournisseurPage({ params }: PageProps<"/fournisseu
             </table>
           )}
         </Carte>
+      </div>
+      <div className="mt-6">
+        <SuiviFournisseur fournisseurId={f.id} ecrire={ecrire} />
       </div>
     </>
   );

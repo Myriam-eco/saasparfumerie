@@ -3,11 +3,14 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { requirePermission } from "@/lib/guard";
 import { dateCourte, eur0, num } from "@/lib/format";
+import Link from "next/link";
+import { Download } from "lucide-react";
 import { Carte, PageHeader, Pastille } from "@/components/ui";
 import { Filtres } from "@/components/filtres";
 import { Pagination } from "@/components/pagination";
 import { FormAction } from "@/components/form-action";
 import { creerClient } from "@/actions/clients";
+import { SEGMENTS, statsClients } from "@/lib/queries/clients";
 
 export const metadata: Metadata = { title: "Clients" };
 const PAR_PAGE = 40;
@@ -18,19 +21,37 @@ export default async function ClientsPage({ searchParams }: PageProps<"/clients"
   const page = Math.max(1, Number(sp.page) || 1);
   const q = sp.q ? `%${sp.q}%` : null;
   const type = sp.type === "revendeur" ? true : sp.type === "particulier" ? false : null;
-  const rows = await db.execute<{ id: number; nom: string; email: string | null; ville: string | null; est_revendeur: boolean; consentement_marketing: boolean; nb: string; ca: string; derniere: string | null; total: string }>(sql`
-    select c.id, c.nom, c.email, c.ville, c.est_revendeur, c.consentement_marketing,
-      count(v.id) filter (where v.statut <> 'annulee') nb, coalesce(sum(v.total_ttc) filter (where v.statut <> 'annulee'), 0) ca, max(v.date) derniere,
-      count(*) over () total
-    from clients c left join ventes v on v.client_id = c.id
-    where (${q}::text is null or c.nom ilike ${q} or c.email ilike ${q} or c.ville ilike ${q})
-      and (${type}::boolean is null or c.est_revendeur = ${type})
-    group by c.id order by ca desc, c.nom limit ${PAR_PAGE} offset ${(page - 1) * PAR_PAGE}`);
+  const segment = sp.segment && sp.segment in SEGMENTS ? sp.segment : null;
+  const [rows, comptes] = await Promise.all([
+    db.execute<{ id: number; nom: string; email: string | null; ville: string | null; est_revendeur: boolean; consentement_marketing: boolean; nb: string; ca: string; derniere: string | null; segment: string | null; total: string }>(sql`
+      with stats as (${statsClients}) select *, count(*) over () total from stats
+      where (${q}::text is null or nom ilike ${q} or email ilike ${q} or ville ilike ${q})
+        and (${type}::boolean is null or est_revendeur = ${type})
+        and (${segment}::text is null or segment = ${segment})
+      order by ca desc, nom limit ${PAR_PAGE} offset ${(page - 1) * PAR_PAGE}`),
+    db.execute<{ segment: string; n: number; optin: number }>(sql`with stats as (${statsClients}) select segment, count(*)::int n, count(*) filter (where consentement_marketing and email is not null)::int optin from stats where segment is not null group by segment`),
+  ]);
   const total = Number(rows[0]?.total ?? 0);
   return (
     <>
-      <PageHeader surtitre="Commerce" titre="Clients" description="Une fiche unique par client, que l'achat ait lieu en boutique, en ligne ou chez un revendeur." />
-      <Filtres recherche="Nom, e-mail ou ville" selects={[{ name: "type", label: "Tous les clients", options: [{ value: "particulier", label: "Particuliers" }, { value: "revendeur", label: "Revendeurs" }] }]} />
+      <PageHeader surtitre="Commerce" titre="Clients" description="Une fiche unique par client, que l'achat ait lieu en boutique, en ligne ou chez un revendeur. Les segments aident à fidéliser : remercier les meilleurs clients, relancer ceux qui ne reviennent plus." />
+      <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {(Object.entries(SEGMENTS) as [keyof typeof SEGMENTS, (typeof SEGMENTS)[keyof typeof SEGMENTS]][]).filter(([k]) => k !== "inactif").map(([k, seg]) => {
+          const c = comptes.find((x) => x.segment === k);
+          return (
+            <div key={k} className={`carte p-4 ${segment === k ? "!border-or" : ""}`}>
+              <Link href={segment === k ? "/clients" : `/clients?segment=${k}`} className="block hover:text-or">
+                <p className="surtitre">{seg.label}</p>
+                <p className="mt-1 font-display text-3xl">{num(c?.n ?? 0)}</p>
+                <p className="text-xs text-gris">{seg.aide}</p>
+              </Link>
+              {(c?.optin ?? 0) > 0 && <a href={`/api/exports/clients?segment=${k}`} className="mt-2 inline-flex items-center gap-1 text-xs text-or hover:underline"><Download size={12} /> {c!.optin} e-mail(s) avec consentement</a>}
+            </div>
+          );
+        })}
+      </div>
+      <Filtres recherche="Nom, e-mail ou ville" selects={[{ name: "type", label: "Tous les clients", options: [{ value: "particulier", label: "Particuliers" }, { value: "revendeur", label: "Revendeurs" }] },
+        { name: "segment", label: "Tous les segments", options: Object.entries(SEGMENTS).map(([value, s]) => ({ value, label: s.label })) }]} />
       <div className="grid gap-6 xl:grid-cols-4">
         <Carte padding={false} className="xl:col-span-3">
           <div className="overflow-x-auto">
@@ -40,7 +61,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/clients"
                 {rows.map((c) => (
                   <tr key={c.id}>
                     <td>
-                      <p className="flex flex-wrap items-center gap-2">{c.nom}{c.est_revendeur && <Pastille ton="or">Revendeur</Pastille>}{c.consentement_marketing && !c.est_revendeur && <Pastille ton="vert">Newsletter</Pastille>}</p>
+                      <p className="flex flex-wrap items-center gap-2">{c.nom}{c.est_revendeur && <Pastille ton="or">Revendeur</Pastille>}{c.consentement_marketing && !c.est_revendeur && <Pastille ton="vert">Newsletter</Pastille>}{c.segment && c.segment !== "inactif" && <Pastille ton={SEGMENTS[c.segment as keyof typeof SEGMENTS].ton}>{SEGMENTS[c.segment as keyof typeof SEGMENTS].label}</Pastille>}</p>
                       {c.email && <p className="text-xs text-gris">{c.email}</p>}
                     </td>
                     <td className="hidden text-gris md:table-cell">{c.ville ?? "–"}</td>

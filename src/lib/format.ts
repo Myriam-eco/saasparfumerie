@@ -52,5 +52,47 @@ export const STATUT_VENTE = {
   a_payer: { label: "À encaisser", ton: "ambre" },
   annulee: { label: "Annulée", ton: "rouge" },
 } as const;
-export const SOURCE_LABELS: Record<string, string> = { caisse: "Caisse", shopify: "Shopify", manuel: "Saisie" };
+export const SOURCE_LABELS: Record<string, string> = { caisse: "Caisse", shopify: "Shopify", manuel: "Saisie", depot: "Relevé de dépôt-vente" };
 export const MOYENS_PAIEMENT = ["Carte bancaire", "Espèces", "Virement", "Chèque", "Shopify Payments"];
+
+/** Coûts de composants : stockés en centièmes de centime (1 € = 10 000), pour les petites unités (ml). */
+const euroPrecis = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 4 });
+export const eurPrecis = (centiemesDeCentime: number) => euroPrecis.format(centiemesDeCentime / 10000);
+export function parseEurosPrecis(v: FormDataEntryValue | null): number {
+  const n = Number(String(v ?? "").replace(/\s/g, "").replace(",", "."));
+  return Number.isFinite(n) ? Math.round(n * 10000) : NaN;
+}
+
+export const CATEGORIE_COMPOSANT = {
+  jus: "Jus et concentrés",
+  flacon: "Flacons",
+  bouchon: "Bouchons et capots",
+  etui: "Étuis",
+  coffret: "Coffrets",
+  etiquette: "Étiquettes",
+  autre: "Autres",
+} as const;
+
+export const MOUVEMENT_COMPOSANT: Record<string, string> = {
+  reception: "Réception fournisseur",
+  fabrication: "Consommé en fabrication",
+  inventaire: "Inventaire",
+  ajustement: "Ajustement",
+  perte: "Perte ou casse",
+  transfert: "Transfert",
+};
+
+/** « pièce » s'affiche « u. » dans les quantités (20 u., 2 040 ml). */
+export const unite = (u: string) => (u === "pièce" ? "u." : u);
+
+export const TYPE_DOCUMENT: Record<string, string> = {
+  devis: "Devis",
+  bon_commande: "Bon de commande",
+  confirmation: "Confirmation",
+  bon_livraison: "Bon de livraison",
+  facture: "Facture",
+  fiche_technique: "Fiche technique, IFRA, FDS",
+  certificat: "Certificat",
+  autre: "Autre",
+};
+export const taille = (o: number) => (o < 1024 * 1024 ? `${Math.max(1, Math.round(o / 1024))} Ko` : `${(o / 1024 / 1024).toFixed(1).replace(".", ",")} Mo`);

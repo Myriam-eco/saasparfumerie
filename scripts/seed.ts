@@ -8,7 +8,9 @@
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import bcrypt from "bcryptjs";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { randomBytes } from "node:crypto";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import * as schema from "../src/db/schema";
 
 const client = postgres(process.env.DATABASE_URL!, { max: 1 });
@@ -30,7 +32,7 @@ const ht = (ttc: number) => Math.round(ttc / (1 + TVA));
 
 async function main() {
   console.log("Nettoyage…");
-  await db.execute(sql`truncate table journal, commande_achat_lignes, commandes_achat, fournisseurs, vente_lignes, ventes, clients,
+  await db.execute(sql`truncate table documents_fournisseurs, echanges_fournisseurs, reglages, synchronisations, clotures, lots, recettes, mouvements_composants, stocks_composants, composants, journal, commande_achat_lignes, commandes_achat, fournisseurs, vente_lignes, ventes, clients,
     transfert_lignes, transferts, mouvements, stocks, nomenclatures, variantes, produits, gammes, user_lieux, users, lieux, societes restart identity cascade`);
 
   // ---------- Sociétés et lieux ----------
@@ -178,6 +180,8 @@ async function main() {
     { nom: "Concept-store partenaire (exemple)", email: "contact@revendeur-exemple.fr", ville: "Paris", estRevendeur: true },
     { nom: "Parfumerie de niche partenaire (exemple)", email: "achat@niche-exemple.fr", ville: "Lyon", estRevendeur: true },
   ]).returning();
+  // Le dépôt d'exemple est tenu par le premier revendeur (dépôt-vente)
+  await db.update(schema.lieux).set({ clientId: revendeursRows[0].id }).where(eq(schema.lieux.id, depot.id));
 
   // ---------- Fournisseurs (exemples génériques) ----------
   const fournisseursRows = await db.insert(schema.fournisseurs).values([
@@ -254,7 +258,7 @@ async function main() {
   for (const vs of ventesSim) for (const l of vs.lignes) {
     const comps = nomencl.get(l.ref.id);
     if (comps) comps.forEach((c) => consommer(c, vs.lieuId, l.q)); else consommer(l.ref.id, vs.lieuId, l.q);
-    const e = echantillonDe.get(l.ref.id);
+    const e = vs.canal === "revendeur" ? undefined : echantillonDe.get(l.ref.id);
     if (e) consommer(e, vs.lieuId, 2 * l.q);
   }
 
@@ -311,7 +315,7 @@ async function main() {
           mvts.push({ varianteId: c, lieuId: vs.lieuId, quantite: -l.q, type: "vente", reference: numero, date: vs.date, motif: comps ? "Composant de coffret" : null });
           stockFinal.set(k(c, vs.lieuId), (stockFinal.get(k(c, vs.lieuId)) ?? 0) - l.q);
         }
-        const e = echantillonDe.get(l.ref.id);
+        const e = vs.canal === "revendeur" ? undefined : echantillonDe.get(l.ref.id);
         if (e) {
           mvts.push({ varianteId: e, lieuId: vs.lieuId, quantite: -2 * l.q, type: "echantillon", reference: numero, date: vs.date, motif: "2 échantillons offerts par parfum" });
           stockFinal.set(k(e, vs.lieuId), (stockFinal.get(k(e, vs.lieuId)) ?? 0) - 2 * l.q);
@@ -327,11 +331,111 @@ async function main() {
   });
   for (let i = 0; i < stockRows.length; i += 500) await db.insert(schema.stocks).values(stockRows.slice(i, i + 500));
 
+  // ---------- Fabrication : composants, recettes, lots ----------
+  console.log("Composants et fabrication…");
+  const [labo, verrerie, bouchons, etuis, conditionneur] = fournisseursRows;
+  type CompDef = { nom: string; categorie: "jus" | "flacon" | "bouchon" | "etui" | "etiquette" | "autre"; unite: string; f: typeof labo; cout: number; seuil: number; stock: number };
+  // Coûts en centièmes de centime par unité de base (1 € = 10 000)
+  const compDefs: CompDef[] = [];
+  const jusDe = new Map<string, string>();
+  for (const p of parfumsDef) {
+    const nom = `Jus ${p.nom} (extrait prêt à conditionner)`;
+    jusDe.set(p.code, nom);
+    compDefs.push({ nom, categorie: "jus", unite: "ml", f: labo, cout: p.gamme === yelimane.id ? 3400 : 2600, seuil: 1500, stock: Math.round(2500 + rnd() * 4000) });
+  }
+  compDefs.push(
+    { nom: "Flacon verre recyclé 100 ml", categorie: "flacon", unite: "pièce", f: verrerie, cout: 21000, seuil: 150, stock: 420 },
+    { nom: "Flacon verre recyclé 50 ml", categorie: "flacon", unite: "pièce", f: verrerie, cout: 16000, seuil: 100, stock: 260 },
+    { nom: "Flacon verre recyclé 15 ml", categorie: "flacon", unite: "pièce", f: verrerie, cout: 9500, seuil: 200, stock: 640 },
+    { nom: "Vaporisateur échantillon 2 ml", categorie: "flacon", unite: "pièce", f: verrerie, cout: 3500, seuil: 1000, stock: 2400 },
+    { nom: "Bouchon bois naturel 100 ml", categorie: "bouchon", unite: "pièce", f: bouchons, cout: 14000, seuil: 150, stock: 380 },
+    { nom: "Bouchon bois naturel 50 ml", categorie: "bouchon", unite: "pièce", f: bouchons, cout: 12000, seuil: 100, stock: 90 },
+    { nom: "Bouchon bois naturel 15 ml", categorie: "bouchon", unite: "pièce", f: bouchons, cout: 6000, seuil: 200, stock: 560 },
+    { nom: "Étui La Promesse du Lion 100 ml", categorie: "etui", unite: "pièce", f: etuis, cout: 8500, seuil: 120, stock: 310 },
+    { nom: "Étui La Promesse du Lion 50 ml", categorie: "etui", unite: "pièce", f: etuis, cout: 7000, seuil: 80, stock: 190 },
+    { nom: "Étui 15 ml", categorie: "etui", unite: "pièce", f: etuis, cout: 4000, seuil: 150, stock: 450 },
+    { nom: "Étui Yélimané 100 ml", categorie: "etui", unite: "pièce", f: etuis, cout: 11000, seuil: 60, stock: 45 },
+    { nom: "Étiquette réglementaire (INCI, lot, allergènes)", categorie: "etiquette", unite: "pièce", f: etuis, cout: 300, seuil: 500, stock: 3200 },
+  );
+  const compRows = await db.insert(schema.composants).values(compDefs.map((c) => ({
+    nom: c.nom, categorie: c.categorie, unite: c.unite, fournisseurId: c.f.id, coutUnitaire: c.cout, seuilAlerte: c.seuil,
+  }))).returning();
+  const compId = new Map(compRows.map((c) => [c.nom, c.id]));
+  const compCout = new Map(compRows.map((c) => [c.id, c.coutUnitaire]));
+
+  // Recettes : 1 unité de produit fini = jus (contenance + 2 % de perte) + flacon + bouchon + étui + étiquette
+  const recettesVals: (typeof schema.recettes.$inferInsert)[] = [];
+  const recetteDe = new Map<number, { composantId: number; quantite: number }[]>();
+  for (const p of parfumsDef) for (const v of p.v) {
+    const variante = parSku.get(`GAM-${p.code}-${v.ml}`)!;
+    const ml = v.ml!;
+    const lignes = [{ nom: jusDe.get(p.code)!, q: Math.ceil(ml * 1.02) }];
+    if (ml === 2) lignes.push({ nom: "Vaporisateur échantillon 2 ml", q: 1 });
+    else {
+      lignes.push({ nom: `Flacon verre recyclé ${ml} ml`, q: 1 }, { nom: `Bouchon bois naturel ${ml} ml`, q: 1 });
+      const etui = ml === 15 ? "Étui 15 ml" : p.gamme === yelimane.id ? "Étui Yélimané 100 ml" : `Étui La Promesse du Lion ${ml} ml`;
+      lignes.push({ nom: etui, q: 1 });
+    }
+    lignes.push({ nom: "Étiquette réglementaire (INCI, lot, allergènes)", q: 1 });
+    const r = lignes.map((l) => ({ composantId: compId.get(l.nom)!, quantite: l.q }));
+    recetteDe.set(variante.id, r);
+    for (const l of r) recettesVals.push({ varianteId: variante.id, ...l });
+  }
+  await db.insert(schema.recettes).values(recettesVals);
+
+  // Quelques ordres de fabrication passés (lots), avec la consommation de composants correspondante
+  const stockComp = new Map(compRows.map((c, i) => [c.id, compDefs[i].stock]));
+  const mvtsComp: (typeof schema.mouvementsComposants.$inferInsert)[] = [];
+  const lotsDefs: { sku: string; jours: number; q: number; facon: number }[] = [
+    { sku: "GAM-HDO-100", jours: 150, q: 120, facon: 180 }, { sku: "GAM-NOB-100", jours: 140, q: 100, facon: 180 },
+    { sku: "GAM-TOM-100", jours: 110, q: 60, facon: 220 }, { sku: "GAM-HDO-15", jours: 90, q: 200, facon: 90 },
+    { sku: "GAM-PAL-50", jours: 60, q: 80, facon: 150 }, { sku: "GAM-BIS-100", jours: 35, q: 50, facon: 220 },
+    { sku: "GAM-SUB-100", jours: 20, q: 80, facon: 180 }, { sku: "GAM-HDO-100", jours: 8, q: 100, facon: 180 },
+  ];
+  const parFab = new Map<string, number>();
+  for (const l of lotsDefs) {
+    const v = parSku.get(l.sku)!;
+    const date = new Date(fin.getTime() - l.jours * 86400000);
+    const jour = date.toISOString().slice(0, 10);
+    const cle = `${l.sku.slice(4).replace(/-/g, "")}-${jour.slice(2, 4)}${jour.slice(5, 7)}`;
+    const n = (parFab.get(cle) ?? 0) + 1; parFab.set(cle, n);
+    const numero = `${cle}-${String(n).padStart(2, "0")}`;
+    const recette = recetteDe.get(v.id)!;
+    const matiere = Math.round(recette.reduce((s, r) => s + r.quantite * (compCout.get(r.composantId) ?? 0), 0) / 100);
+    await db.insert(schema.lots).values({
+      numero, varianteId: v.id, lieuId: atelier.id, fournisseurId: conditionneur.id, dateFabrication: jour, quantite: l.q,
+      coutUnitaire: matiere + l.facon, coutFacon: l.facon, userId: direction.id, notes: "Conditionné par le sous-traitant (exemple)",
+    });
+    for (const r of recette) {
+      mvtsComp.push({ composantId: r.composantId, lieuId: atelier.id, quantite: -r.quantite * l.q, type: "fabrication", reference: numero, date, userId: direction.id });
+    }
+  }
+  // Inventaire d'ouverture = stock actuel visé + consommation des lots
+  const inventaire = new Map(stockComp);
+  for (const m of mvtsComp) inventaire.set(m.composantId, (inventaire.get(m.composantId) ?? 0) - m.quantite);
+  const dateInventaireComp = new Date(fin.getTime() - 180 * 86400000);
+  await db.insert(schema.mouvementsComposants).values([
+    ...[...inventaire.entries()].map(([composantId, quantite]) => ({ composantId, lieuId: atelier.id, quantite, type: "inventaire", reference: "Inventaire d'ouverture", date: dateInventaireComp })),
+    ...mvtsComp,
+  ]);
+  await db.insert(schema.stocksComposants).values([...stockComp.entries()].map(([composantId, quantite]) => ({ composantId, lieuId: atelier.id, quantite })));
+
+  // ---------- Factures revendeurs (numérotation continue, échéance à 30 jours) ----------
+  await db.execute(sql`
+    with f as (
+      select id, date, row_number() over (partition by extract(year from date) order by date, id) as n
+      from ventes where canal = 'revendeur'
+    )
+    update ventes v set numero_facture = 'F-' || extract(year from f.date)::int || '-' || lpad(f.n::text, 5, '0'),
+      echeance = (f.date at time zone 'Europe/Paris')::date + 30
+    from f where v.id = f.id`);
+  // Les trois dernières factures revendeurs restent à encaisser (dont une échue en général)
+  await db.execute(sql`update ventes set statut = 'a_payer' where id in (select id from ventes where canal = 'revendeur' order by date desc limit 3)`);
+
   // ---------- Achats ----------
   console.log("Commandes d'achat…");
-  const [labo, verrerie, bouchons, etuis] = fournisseursRows;
   const anneeCourante = fin.getFullYear();
-  const cmd = async (numero: number, f: typeof labo, statut: "brouillon" | "envoyee" | "partielle" | "recue", joursAvant: number, lignes: { designation: string; varianteSku?: string; q: number; recu: number; pu: number }[]) => {
+  const cmd = async (numero: number, f: typeof labo, statut: "brouillon" | "envoyee" | "partielle" | "recue", joursAvant: number, lignes: { designation: string; varianteSku?: string; composant?: string; q: number; recu: number; pu: number }[]) => {
     const date = new Date(fin.getTime() - joursAvant * 86400000);
     const prevue = new Date(date.getTime() + (f.delaiJours ?? 30) * 86400000);
     const [c] = await db.insert(schema.commandesAchat).values({
@@ -339,16 +443,58 @@ async function main() {
       statut, totalHt: lignes.reduce((s, l) => s + l.q * l.pu, 0), userId: direction.id,
     }).returning();
     await db.insert(schema.commandeAchatLignes).values(lignes.map((l) => ({
-      commandeId: c.id, designation: l.designation, varianteId: l.varianteSku ? parSku.get(l.varianteSku)!.id : null, quantite: l.q, quantiteRecue: l.recu, prixUnitaireHt: l.pu,
+      commandeId: c.id, designation: l.designation, varianteId: l.varianteSku ? parSku.get(l.varianteSku)!.id : null,
+      composantId: l.composant ? compId.get(l.composant)! : null, quantite: l.q, quantiteRecue: l.recu, prixUnitaireHt: l.pu,
     })));
   };
-  await cmd(1, verrerie, "recue", 120, [{ designation: "Flacon verre recyclé 100 ml", q: 1000, recu: 1000, pu: 210 }, { designation: "Flacon verre recyclé 15 ml", q: 1500, recu: 1500, pu: 95 }]);
-  await cmd(2, bouchons, "recue", 95, [{ designation: "Bouchon bois naturel 100 ml", q: 1000, recu: 1000, pu: 140 }]);
-  await cmd(3, etuis, "partielle", 40, [{ designation: "Étui La Promesse du Lion 100 ml", q: 600, recu: 300, pu: 85 }, { designation: "Étui Yélimané 100 ml", q: 300, recu: 0, pu: 110 }]);
-  await cmd(4, labo, "envoyee", 12, [{ designation: "Concentré Tombouctou (kg)", q: 4, recu: 0, pu: 42000 }, { designation: "Concentré L'Heure Dorée (kg)", q: 5, recu: 0, pu: 31000 }]);
-  await cmd(5, fournisseursRows[4], "brouillon", 1, [
+  await cmd(1, verrerie, "recue", 120, [{ designation: "Flacon verre recyclé 100 ml", composant: "Flacon verre recyclé 100 ml", q: 400, recu: 400, pu: 210 }, { designation: "Flacon verre recyclé 15 ml", composant: "Flacon verre recyclé 15 ml", q: 600, recu: 600, pu: 95 }]);
+  await cmd(2, bouchons, "recue", 95, [{ designation: "Bouchon bois naturel 100 ml", composant: "Bouchon bois naturel 100 ml", q: 400, recu: 400, pu: 140 }]);
+  await cmd(3, etuis, "partielle", 40, [{ designation: "Étui La Promesse du Lion 100 ml", composant: "Étui La Promesse du Lion 100 ml", q: 600, recu: 300, pu: 85 }, { designation: "Étui Yélimané 100 ml", composant: "Étui Yélimané 100 ml", q: 300, recu: 0, pu: 110 }]);
+  await cmd(4, labo, "envoyee", 12, [{ designation: "Jus Tombouctou (ml)", composant: jusDe.get("TOM"), q: 4000, recu: 0, pu: 34 }, { designation: "Jus L'Heure Dorée (ml)", composant: jusDe.get("HDO"), q: 5000, recu: 0, pu: 26 }]);
+  await cmd(5, conditionneur, "brouillon", 1, [
     { designation: "Conditionnement L'Heure Dorée 100 ml", varianteSku: "GAM-HDO-100", q: 60, recu: 0, pu: 1200 },
     { designation: "Conditionnement Noble Caractère 50 ml", varianteSku: "GAM-NOB-50", q: 40, recu: 0, pu: 900 },
+  ]);
+
+  // ---------- Échanges et documents fournisseurs (exemples) ----------
+  const pdfExemple = async (titre: string, lignes: string[]) => {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const page = doc.addPage([595, 842]);
+    page.drawText(titre, { x: 50, y: 780, size: 16, font });
+    lignes.forEach((l, i) => page.drawText(l, { x: 50, y: 740 - i * 16, size: 10, font }));
+    return Buffer.from(await doc.save());
+  };
+  const commandes = await db.select().from(schema.commandesAchat).orderBy(schema.commandesAchat.id);
+  for (const c of commandes) {
+    if (c.statut === "brouillon") continue;
+    const f = fournisseursRows.find((x) => x.id === c.fournisseurId)!;
+    const envoi = new Date(c.date.getTime() + 2 * 3600_000);
+    const confirme = c.statut !== "envoyee";
+    await db.update(schema.commandesAchat).set({
+      jetonFournisseur: randomBytes(24).toString("base64url"), envoyeeLe: envoi,
+      confirmeeLe: confirme ? new Date(envoi.getTime() + 86400_000) : null, dateConfirmee: confirme ? c.datePrevue : null,
+    }).where(eq(schema.commandesAchat.id, c.id));
+    await db.insert(schema.echangesFournisseurs).values([
+      { fournisseurId: f.id, commandeId: c.id, date: envoi, canal: "email", sens: "sortant", objet: `Bon de commande ${c.numero} · Maison Gamalion`, contenu: `Bonjour,\n\nVeuillez trouver ci-joint notre bon de commande ${c.numero}.`, statut: "envoye", userId: direction.id },
+      ...(confirme ? [{ fournisseurId: f.id, commandeId: c.id, date: new Date(envoi.getTime() + 86400_000), canal: "portail", sens: "entrant", objet: `Commande ${c.numero} confirmée, livraison le ${c.datePrevue}`, contenu: "Bonne réception, nous lançons la préparation.", statut: "recu" }] : []),
+    ]);
+    await db.insert(schema.documentsFournisseurs).values({
+      fournisseurId: f.id, commandeId: c.id, type: "bon_commande", nom: `${c.numero}.pdf`, mime: "application/pdf",
+      contenu: await pdfExemple(`Bon de commande ${c.numero}`, [f.nom, `Total HT : ${(c.totalHt / 100).toFixed(2)} EUR`]), taille: 1500, montantHt: c.totalHt, date: envoi, userId: direction.id,
+    });
+    if (c.statut === "recue" || c.statut === "partielle") {
+      const facture = await pdfExemple(`Facture ${f.nom}`, [`Commande ${c.numero}`, `Montant HT : ${(c.totalHt / 100).toFixed(2)} EUR`, "Document d'exemple"]);
+      const echeance = new Date(c.date.getTime() + 75 * 86400_000).toISOString().slice(0, 10);
+      await db.insert(schema.documentsFournisseurs).values([
+        { fournisseurId: f.id, commandeId: c.id, type: "bon_livraison", nom: `BL ${c.numero}.pdf`, mime: "application/pdf", contenu: await pdfExemple(`Bon de livraison`, [c.numero]), taille: 1200, userId: direction.id },
+        { fournisseurId: f.id, commandeId: c.id, type: "facture", nom: `Facture ${c.numero}.pdf`, mime: "application/pdf", contenu: facture, taille: facture.length, montantHt: c.totalHt, echeance, payee: c.numero.endsWith("1"), userId: direction.id },
+      ]);
+    }
+  }
+  await db.insert(schema.echangesFournisseurs).values([
+    { fournisseurId: labo.id, canal: "appel", sens: "note", objet: "Tarifs 2027 des jus", contenu: "Hausse annoncée de 4 % au 1er février sur les extraits. Négocier un volume annuel sur L'Heure Dorée.", statut: "envoye", userId: direction.id, date: new Date(fin.getTime() - 5 * 86400_000) },
+    { fournisseurId: verrerie.id, canal: "note", sens: "note", objet: "Minimum de commande", contenu: "Minimum 400 flacons par référence, délai 6 semaines en fin d'année.", statut: "envoye", userId: direction.id, date: new Date(fin.getTime() - 30 * 86400_000) },
   ]);
 
   // ---------- Un transfert en cours ----------

@@ -120,8 +120,16 @@ export async function enAttente() {
   const [t] = await db.execute<{ transferts: string }>(sql`select count(*) transferts from transferts where statut = 'en_cours'`);
   const [f] = await db.execute<{ nb: string; montant: string }>(sql`
     select count(*) nb, coalesce(sum(total_ttc),0) montant from ventes where statut = 'a_payer'`);
+  const [x] = await db.execute<{ a_relancer: number; composants: number; factures_fournisseurs: number }>(sql`
+    select
+      (select count(*) from commandes_achat where statut in ('envoyee','partielle')
+        and ((confirmee_le is null and coalesce(envoyee_le, date) < now() - interval '3 days') or date_prevue < current_date)
+        and (derniere_relance is null or derniere_relance < now() - interval '3 days'))::int a_relancer,
+      (select count(*) from composants c where c.actif and coalesce((select sum(quantite) from stocks_composants s where s.composant_id = c.id), 0) < c.seuil_alerte)::int composants,
+      (select count(*) from documents_fournisseurs where type = 'facture' and not payee and echeance < current_date)::int factures_fournisseurs`);
   return {
     commandes: Number(c.commandes), montantCommandes: Number(c.montant), transferts: Number(t.transferts),
     impayes: Number(f.nb), montantImpayes: Number(f.montant),
+    aRelancer: Number(x.a_relancer), composants: Number(x.composants), facturesFournisseurs: Number(x.factures_fournisseurs),
   };
 }

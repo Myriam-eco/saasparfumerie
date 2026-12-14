@@ -22,20 +22,26 @@ export type Permission =
   | "fournisseurs"
   | "achats"
   | "clients"
-  | "parametres";
+  | "parametres"
+  | "integrations"
+  | "caisse"
+  | "production"
+  | "depots"
+  | "finance";
 
 const MATRICE: Record<Role, Permission[]> = {
   dirigeant: [
     "dashboard", "voir_marges", "ventes_voir", "ventes_creer", "ventes_annuler", "catalogue_voir", "catalogue_modifier",
     "stocks_voir", "stocks_ajuster", "transferts", "fournisseurs", "achats", "clients", "parametres",
+    "integrations", "caisse", "production", "depots", "finance",
   ],
   responsable: [
     "dashboard", "ventes_voir", "ventes_creer", "ventes_annuler", "catalogue_voir", "stocks_voir", "stocks_ajuster",
-    "transferts", "clients",
+    "transferts", "clients", "caisse",
   ],
   conseiller: ["ventes_voir", "ventes_creer", "catalogue_voir", "stocks_voir", "clients"],
-  logistique: ["catalogue_voir", "stocks_voir", "stocks_ajuster", "transferts", "fournisseurs", "achats"],
-  comptable: ["dashboard", "voir_marges", "ventes_voir", "fournisseurs", "achats"],
+  logistique: ["catalogue_voir", "stocks_voir", "stocks_ajuster", "transferts", "fournisseurs", "achats", "production", "depots"],
+  comptable: ["dashboard", "voir_marges", "ventes_voir", "fournisseurs", "achats", "finance"],
 };
 
 export function can(role: Role, permission: Permission): boolean {

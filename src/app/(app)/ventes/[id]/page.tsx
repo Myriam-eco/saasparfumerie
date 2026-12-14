@@ -8,6 +8,9 @@ import { can, voitTousLesLieux } from "@/lib/permissions";
 import { CANAL_LABELS, SOURCE_LABELS, STATUT_VENTE, dateHeure, eur, percent } from "@/lib/format";
 import { Carte, Message, PageHeader, Pastille } from "@/components/ui";
 import { annulerVente, marquerPayee } from "@/actions/ventes";
+import { envoyerFacture, relancerFacture } from "@/actions/revendeurs";
+import { FormAction } from "@/components/form-action";
+import { dateCourte } from "@/lib/format";
 
 export default async function VentePage({ params, searchParams }: PageProps<"/ventes/[id]">) {
   const user = await requirePermission("ventes_voir");
@@ -84,6 +87,23 @@ export default async function VentePage({ params, searchParams }: PageProps<"/ve
               </form>
             )}
           </Carte>
+          {v.vente.numeroFacture && (
+            <Carte titre={`Facture ${v.vente.numeroFacture}`} action={<a href={`/api/ventes/${v.vente.id}/facture`} target="_blank" rel="noreferrer" className="btn-discret text-sm">PDF</a>}>
+              {v.vente.echeance && (
+                <p className={`mb-3 text-sm ${v.vente.statut === "a_payer" && v.vente.echeance < new Date().toISOString().slice(0, 10) ? "text-rouge" : "text-gris"}`}>
+                  Échéance le {dateCourte(v.vente.echeance)}{v.vente.statut === "a_payer" && v.vente.echeance < new Date().toISOString().slice(0, 10) ? " : en retard" : ""}
+                </p>
+              )}
+              {can(user.role, "depots") && v.vente.statut !== "annulee" && (
+                <div className="space-y-2">
+                  <FormAction action={envoyerFacture} bouton="Envoyer la facture par e-mail" boutonClass="btn-secondaire"><input type="hidden" name="id" value={v.vente.id} /></FormAction>
+                  {v.vente.statut === "a_payer" && (
+                    <FormAction action={relancerFacture} bouton="Relancer le paiement" boutonClass="btn-discret text-sm"><input type="hidden" name="id" value={v.vente.id} /></FormAction>
+                  )}
+                </div>
+              )}
+            </Carte>
+          )}
           {v.vente.statut !== "annulee" && can(user.role, "ventes_annuler") && (
             <Carte titre="Annuler la vente">
               <form action={annulerVente} className="space-y-3">
