@@ -1,5 +1,5 @@
 {
-  "id": "b6d30892-3238-432a-a72e-69e09482fa1d",
+  "id": "642f6e32-2fb2-4c1f-8fc7-b1fc1b961a78",
   "prevId": "9e2440e1-2a1b-46e9-a74e-97675f55975c",
   "version": "7",
   "dialect": "postgresql",
@@ -232,6 +232,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "composant_id": {
+          "name": "composant_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "designation": {
           "name": "designation",
           "type": "text",
@@ -414,6 +420,86 @@
           ]
         }
       },
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.composants": {
+      "name": "composants",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "nom": {
+          "name": "nom",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "categorie": {
+          "name": "categorie",
+          "type": "composant_categorie",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "unite": {
+          "name": "unite",
+          "type": "varchar(10)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'pièce'"
+        },
+        "fournisseur_id": {
+          "name": "fournisseur_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cout_unitaire": {
+          "name": "cout_unitaire",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "seuil_alerte": {
+          "name": "seuil_alerte",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "actif": {
+          "name": "actif",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "composants_fournisseur_id_fournisseurs_id_fk": {
+          "name": "composants_fournisseur_id_fournisseurs_id_fk",
+          "tableFrom": "composants",
+          "tableTo": "fournisseurs",
+          "columnsFrom": [
+            "fournisseur_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -729,6 +815,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "cout_facon": {
+          "name": "cout_facon",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "notes": {
           "name": "notes",
           "type": "text",
@@ -958,6 +1051,108 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.mouvements_composants": {
+      "name": "mouvements_composants",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "date": {
+          "name": "date",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "composant_id": {
+          "name": "composant_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "lieu_id": {
+          "name": "lieu_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quantite": {
+          "name": "quantite",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "type": {
+          "name": "type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reference": {
+          "name": "reference",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "mouvements_composants_composant_id_composants_id_fk": {
+          "name": "mouvements_composants_composant_id_composants_id_fk",
+          "tableFrom": "mouvements_composants",
+          "tableTo": "composants",
+          "columnsFrom": [
+            "composant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "mouvements_composants_lieu_id_lieux_id_fk": {
+          "name": "mouvements_composants_lieu_id_lieux_id_fk",
+          "tableFrom": "mouvements_composants",
+          "tableTo": "lieux",
+          "columnsFrom": [
+            "lieu_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "mouvements_composants_user_id_users_id_fk": {
+          "name": "mouvements_composants_user_id_users_id_fk",
+          "tableFrom": "mouvements_composants",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.nomenclatures": {
       "name": "nomenclatures",
       "schema": "",
@@ -1114,6 +1309,72 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.recettes": {
+      "name": "recettes",
+      "schema": "",
+      "columns": {
+        "variante_id": {
+          "name": "variante_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "composant_id": {
+          "name": "composant_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quantite": {
+          "name": "quantite",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "recettes_variante_id_variantes_id_fk": {
+          "name": "recettes_variante_id_variantes_id_fk",
+          "tableFrom": "recettes",
+          "tableTo": "variantes",
+          "columnsFrom": [
+            "variante_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "recettes_composant_id_composants_id_fk": {
+          "name": "recettes_composant_id_composants_id_fk",
+          "tableFrom": "recettes",
+          "tableTo": "composants",
+          "columnsFrom": [
+            "composant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "recettes_variante_id_composant_id_pk": {
+          "name": "recettes_variante_id_composant_id_pk",
+          "columns": [
+            "variante_id",
+            "composant_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.reglages": {
       "name": "reglages",
       "schema": "",
@@ -1241,6 +1502,73 @@
           "name": "stocks_variante_id_lieu_id_pk",
           "columns": [
             "variante_id",
+            "lieu_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.stocks_composants": {
+      "name": "stocks_composants",
+      "schema": "",
+      "columns": {
+        "composant_id": {
+          "name": "composant_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "lieu_id": {
+          "name": "lieu_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quantite": {
+          "name": "quantite",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "stocks_composants_composant_id_composants_id_fk": {
+          "name": "stocks_composants_composant_id_composants_id_fk",
+          "tableFrom": "stocks_composants",
+          "tableTo": "composants",
+          "columnsFrom": [
+            "composant_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "stocks_composants_lieu_id_lieux_id_fk": {
+          "name": "stocks_composants_lieu_id_lieux_id_fk",
+          "tableFrom": "stocks_composants",
+          "tableTo": "lieux",
+          "columnsFrom": [
+            "lieu_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "stocks_composants_composant_id_lieu_id_pk": {
+          "name": "stocks_composants_composant_id_lieu_id_pk",
+          "columns": [
+            "composant_id",
             "lieu_id"
           ]
         }
@@ -2062,6 +2390,19 @@
         "partielle",
         "recue",
         "annulee"
+      ]
+    },
+    "public.composant_categorie": {
+      "name": "composant_categorie",
+      "schema": "public",
+      "values": [
+        "jus",
+        "flacon",
+        "bouchon",
+        "etui",
+        "coffret",
+        "etiquette",
+        "autre"
       ]
     },
     "public.lieu_type": {

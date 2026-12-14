@@ -208,6 +208,7 @@ export const commandeAchatLignes = pgTable("commande_achat_lignes", {
   id: serial("id").primaryKey(),
   commandeId: integer("commande_id").notNull().references(() => commandesAchat.id, { onDelete: "cascade" }),
   varianteId: integer("variante_id").references(() => variantes.id),
+  composantId: integer("composant_id"),
   designation: text("designation").notNull(),
   quantite: integer("quantite").notNull(),
   quantiteRecue: integer("quantite_recue").notNull().default(0),
@@ -267,7 +268,49 @@ export const lots = pgTable("lots", {
   dateFabrication: date("date_fabrication").notNull(),
   quantite: integer("quantite").notNull(),
   coutUnitaire: integer("cout_unitaire").notNull(),
+  /** Coût de façon facturé par le sous-traitant, par unité (centimes) */
+  coutFacon: integer("cout_facon").notNull().default(0),
   notes: text("notes"),
   userId: integer("user_id").references(() => users.id),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// ---------- Fabrication : composants, recettes ----------
+export const composantCategorieEnum = pgEnum("composant_categorie", ["jus", "flacon", "bouchon", "etui", "coffret", "etiquette", "autre"]);
+
+/** Matières et composants achetés aux fournisseurs (jus, flacons, bouchons, étuis…). Quantités en unité de base (ml, g ou pièce). */
+export const composants = pgTable("composants", {
+  id: serial("id").primaryKey(),
+  nom: text("nom").notNull(),
+  categorie: composantCategorieEnum("categorie").notNull(),
+  unite: varchar("unite", { length: 10 }).notNull().default("pièce"),
+  fournisseurId: integer("fournisseur_id").references(() => fournisseurs.id),
+  /** Coût d'une unité de base, en centièmes de centime (1 € = 10 000) pour les petites unités comme le ml */
+  coutUnitaire: integer("cout_unitaire").notNull().default(0),
+  seuilAlerte: integer("seuil_alerte").notNull().default(0),
+  actif: boolean("actif").notNull().default(true),
+});
+
+export const stocksComposants = pgTable("stocks_composants", {
+  composantId: integer("composant_id").notNull().references(() => composants.id, { onDelete: "cascade" }),
+  lieuId: integer("lieu_id").notNull().references(() => lieux.id, { onDelete: "cascade" }),
+  quantite: integer("quantite").notNull().default(0),
+}, (t) => [primaryKey({ columns: [t.composantId, t.lieuId] })]);
+
+export const mouvementsComposants = pgTable("mouvements_composants", {
+  id: serial("id").primaryKey(),
+  date: timestamp("date", { withTimezone: true }).notNull().defaultNow(),
+  composantId: integer("composant_id").notNull().references(() => composants.id),
+  lieuId: integer("lieu_id").notNull().references(() => lieux.id),
+  quantite: integer("quantite").notNull(),
+  type: text("type").notNull(),
+  reference: text("reference"),
+  userId: integer("user_id").references(() => users.id),
+});
+
+/** Recette d'un produit fini : composants consommés pour fabriquer une unité. */
+export const recettes = pgTable("recettes", {
+  varianteId: integer("variante_id").notNull().references(() => variantes.id, { onDelete: "cascade" }),
+  composantId: integer("composant_id").notNull().references(() => composants.id),
+  quantite: integer("quantite").notNull(),
+}, (t) => [primaryKey({ columns: [t.varianteId, t.composantId] })]);

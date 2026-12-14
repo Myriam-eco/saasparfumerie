@@ -5,13 +5,14 @@ import { Plus, Trash2 } from "lucide-react";
 import { creerCommande } from "@/actions/achats";
 import { eur } from "@/lib/format";
 
-type Ligne = { cle: number; varianteId: number | null; designation: string; quantite: number; pu: number };
+type Ligne = { cle: number; varianteId: number | null; composantId: number | null; designation: string; quantite: number; pu: number };
 
 export function FormulaireCommande(props: {
   fournisseurs: { id: number; nom: string; delaiJours: number | null }[];
   fournisseurDefaut: number | null;
   lieux: { id: number; nom: string; type: string }[];
   variantes: { id: number; label: string; cout: number }[];
+  composants: { id: number; nom: string; unite: string; cout: number; fournisseurId: number | null }[];
 }) {
   const [state, action, pending] = useActionState(creerCommande, undefined);
   const [fournisseurId, setFournisseurId] = useState<number | null>(props.fournisseurDefaut);
@@ -21,13 +22,16 @@ export function FormulaireCommande(props: {
   const [maintenant] = useState(() => Date.now());
   const [notes, setNotes] = useState("");
   const [envoyer, setEnvoyer] = useState(false);
-  const [lignes, setLignes] = useState<Ligne[]>([{ cle: 1, varianteId: null, designation: "", quantite: 1, pu: 0 }]);
+  const [lignes, setLignes] = useState<Ligne[]>([{ cle: 1, varianteId: null, composantId: null, designation: "", quantite: 1, pu: 0 }]);
   const maj = (cle: number, p: Partial<Ligne>) => setLignes((ls) => ls.map((l) => (l.cle === cle ? { ...l, ...p } : l)));
+  const composantsTries = fournisseurId && props.composants.some((c) => c.fournisseurId === fournisseurId)
+    ? props.composants.filter((c) => c.fournisseurId === fournisseurId)
+    : props.composants;
   const total = lignes.reduce((s, l) => s + l.quantite * l.pu, 0);
   const prevue = datePrevue || (delai ? new Date(maintenant + delai * 864e5).toISOString().slice(0, 10) : "");
   const payload = JSON.stringify({
     fournisseurId, lieuId, datePrevue: prevue || null, notes, envoyer,
-    lignes: lignes.map((l) => ({ varianteId: l.varianteId, designation: l.designation, quantite: l.quantite, prixUnitaireHt: l.pu })),
+    lignes: lignes.map((l) => ({ varianteId: l.varianteId, composantId: l.composantId, designation: l.designation, quantite: l.quantite, prixUnitaireHt: l.pu })),
   });
 
   return (
@@ -39,13 +43,22 @@ export function FormulaireCommande(props: {
           {lignes.map((l) => (
             <div key={l.cle} className="grid grid-cols-12 items-end gap-2 rounded-xl bg-ivoire/60 p-3">
               <div className="col-span-12 md:col-span-4">
-                <label className="etiquette">Article du catalogue (facultatif)</label>
-                <select className="champ" value={l.varianteId ?? ""} onChange={(e) => {
-                  const v = props.variantes.find((x) => x.id === Number(e.target.value));
-                  maj(l.cle, { varianteId: v?.id ?? null, designation: v ? v.label : l.designation, pu: v ? v.cout : l.pu });
+                <label className="etiquette">Article ou composant</label>
+                <select className="champ" value={l.composantId ? `c${l.composantId}` : l.varianteId ? `v${l.varianteId}` : ""} onChange={(e) => {
+                  const val = e.target.value;
+                  const c = val.startsWith("c") ? props.composants.find((x) => x.id === Number(val.slice(1))) : undefined;
+                  const v = val.startsWith("v") ? props.variantes.find((x) => x.id === Number(val.slice(1))) : undefined;
+                  if (c) maj(l.cle, { composantId: c.id, varianteId: null, designation: c.nom, pu: Math.round(c.cout / 100) });
+                  else if (v) maj(l.cle, { varianteId: v.id, composantId: null, designation: v.label, pu: v.cout });
+                  else maj(l.cle, { varianteId: null, composantId: null });
                 }}>
-                  <option value="">Aucun (composant, service)</option>
-                  {props.variantes.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
+                  <option value="">Libre (service, frais)</option>
+                  <optgroup label={fournisseurId ? "Composants de ce fournisseur" : "Composants de fabrication"}>
+                    {composantsTries.map((c) => <option key={c.id} value={`c${c.id}`}>{c.nom} (par {c.unite})</option>)}
+                  </optgroup>
+                  <optgroup label="Produits finis">
+                    {props.variantes.map((v) => <option key={v.id} value={`v${v.id}`}>{v.label}</option>)}
+                  </optgroup>
                 </select>
               </div>
               <div className="col-span-12 md:col-span-4">
@@ -64,7 +77,7 @@ export function FormulaireCommande(props: {
             </div>
           ))}
         </div>
-        <button type="button" className="btn-secondaire mt-4" onClick={() => setLignes((ls) => [...ls, { cle: Date.now(), varianteId: null, designation: "", quantite: 1, pu: 0 }])}><Plus size={16} /> Ajouter une ligne</button>
+        <button type="button" className="btn-secondaire mt-4" onClick={() => setLignes((ls) => [...ls, { cle: Date.now(), varianteId: null, composantId: null, designation: "", quantite: 1, pu: 0 }])}><Plus size={16} /> Ajouter une ligne</button>
       </section>
       <section className="carte h-fit space-y-4 p-5">
         <div>

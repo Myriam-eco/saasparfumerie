@@ -6,6 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "@/lib/zod";
 import { db, schema } from "@/db";
 import { requirePermission } from "@/lib/guard";
+import { appliquerMouvementComposant } from "@/lib/composants";
 import { appliquerMouvement, prochainNumero } from "@/lib/stock";
 
 export type FormState = { error?: string; ok?: string } | undefined;
@@ -49,6 +50,7 @@ const Commande = z.object({
   envoyer: z.boolean(),
   lignes: z.array(z.object({
     varianteId: z.coerce.number().int().positive().nullable(),
+    composantId: z.coerce.number().int().positive().nullable().default(null),
     designation: z.string().trim().min(1, { error: "Chaque ligne doit avoir une désignation." }).max(160),
     quantite: z.coerce.number().int().min(1),
     prixUnitaireHt: z.coerce.number().int().min(0),
@@ -86,7 +88,7 @@ export async function changerStatutCommande(fd: FormData) {
   revalidatePath("/achats", "layout");
 }
 
-/** Réception (totale ou partielle) : les lignes liées à un article du catalogue entrent en stock. */
+/** Réception (totale ou partielle) : les lignes liées à un article du catalogue ou à un composant entrent en stock. */
 export async function receptionner(_: FormState, fd: FormData): Promise<FormState> {
   const user = await requirePermission("achats");
   const id = Number(fd.get("id"));
@@ -103,6 +105,10 @@ export async function receptionner(_: FormState, fd: FormData): Promise<FormStat
         await tx.update(schema.commandeAchatLignes).set({ quantiteRecue: l.quantiteRecue + q }).where(eq(schema.commandeAchatLignes.id, l.id));
         if (l.varianteId) {
           await appliquerMouvement(tx, { varianteId: l.varianteId, lieuId: c.lieuId, quantite: q, type: "achat", reference: c.numero, userId: user.id });
+        } else if (l.composantId) {
+          await appliquerMouvementComposant(tx, { composantId: l.composantId, lieuId: c.lieuId, quantite: q, type: "reception", reference: c.numero, userId: user.id });
+          // Le dernier prix d'achat devient le coût du composant (utilisé pour le coût de revient des prochains lots)
+          if (l.prixUnitaireHt > 0) await tx.update(schema.composants).set({ coutUnitaire: l.prixUnitaireHt * 100 }).where(eq(schema.composants.id, l.composantId));
         }
       }
       if (l.quantiteRecue + q < l.quantite) complet = false;

@@ -19,8 +19,9 @@ export default async function CommandePage({ params }: PageProps<"/achats/[id]">
     .innerJoin(schema.lieux, eq(schema.lieux.id, schema.commandesAchat.lieuId))
     .where(eq(schema.commandesAchat.id, Number(id)));
   if (!c) notFound();
-  const lignes = await db.select({ l: schema.commandeAchatLignes, sku: schema.variantes.sku })
+  const lignes = await db.select({ l: schema.commandeAchatLignes, sku: schema.variantes.sku, composant: schema.composants.nom, unite: schema.composants.unite })
     .from(schema.commandeAchatLignes).leftJoin(schema.variantes, eq(schema.variantes.id, schema.commandeAchatLignes.varianteId))
+    .leftJoin(schema.composants, eq(schema.composants.id, schema.commandeAchatLignes.composantId))
     .where(eq(schema.commandeAchatLignes.commandeId, c.c.id)).orderBy(schema.commandeAchatLignes.id);
   const s = STATUT_COMMANDE[c.c.statut];
   const ecrire = user.role !== "comptable";
@@ -43,9 +44,9 @@ export default async function CommandePage({ params }: PageProps<"/achats/[id]">
               <table className="tableau">
                 <thead><tr><th>Désignation</th><th className="text-right">Commandé</th><th className="text-right">Reçu</th><th className="text-right">PU HT</th><th className="text-right">Total HT</th>{aRecevoir && <th className="text-right">Reçu ce jour</th>}</tr></thead>
                 <tbody>
-                  {lignes.map(({ l, sku }) => (
+                  {lignes.map(({ l, sku, composant, unite }) => (
                     <tr key={l.id}>
-                      <td>{l.designation}<p className="text-xs text-gris">{sku ? `Entre en stock : ${sku}` : "Composant ou service (hors stock produits finis)"}</p></td>
+                      <td>{l.designation}<p className="text-xs text-gris">{sku ? `Entre en stock : ${sku}` : composant ? `Stock de composants : ${composant} (${unite})` : "Service ou frais (hors stock)"}</p></td>
                       <td className="text-right">{num(l.quantite)}</td>
                       <td className={`text-right ${l.quantiteRecue >= l.quantite ? "text-vert" : ""}`}>{num(l.quantiteRecue)}</td>
                       <td className="text-right text-gris">{eur(l.prixUnitaireHt)}</td>
