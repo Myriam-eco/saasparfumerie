@@ -27,3 +27,7 @@ services:
         generateValue: true
       - key: DEMO
         value: "1"
+      - key: CRON_SECRET
+        generateValue: true
+      # À renseigner dans Render pour brancher les vrais services :
+      # SHOPIFY_SHOP, SHOPIFY_ADMIN_TOKEN, SHOPIFY_WEBHOOK_SECRET, SMTP_URL, MAIL_FROM, MAIL_REPLY_TO

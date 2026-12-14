@@ -66,17 +66,26 @@ export default async function TableauDeBord({ searchParams }: PageProps<"/">) {
               </li>
             ))}
           </ul>
-          {(attente.commandes > 0 || attente.transferts > 0 || attente.impayes > 0) && (
+          {(attente.commandes > 0 || attente.transferts > 0 || attente.impayes > 0 || attente.composants > 0) && (
             <div className="mt-6 space-y-2 border-t border-ivoire-2 pt-4 text-sm">
               <p className="surtitre mb-2">En attente</p>
               {attente.commandes > 0 && can(user.role, "achats") && (
                 <Link href="/achats" className="flex justify-between hover:text-or"><span>{attente.commandes} commande{attente.commandes > 1 ? "s" : ""} fournisseur</span><span className="text-gris">{eur0(attente.montantCommandes)} HT</span></Link>
               )}
+              {attente.aRelancer > 0 && can(user.role, "achats") && (
+                <Link href="/achats" className="flex justify-between text-rouge hover:text-or"><span>{attente.aRelancer} fournisseur{attente.aRelancer > 1 ? "s" : ""} à relancer</span><span>→</span></Link>
+              )}
+              {attente.composants > 0 && can(user.role, "production") && (
+                <Link href="/production/composants?alertes=1" className="flex justify-between hover:text-or"><span>{attente.composants} composant{attente.composants > 1 ? "s" : ""} de fabrication sous le seuil</span><span className="text-gris">→</span></Link>
+              )}
+              {attente.facturesFournisseurs > 0 && can(user.role, "finance") && (
+                <Link href="/finance" className="flex justify-between text-rouge hover:text-or"><span>{attente.facturesFournisseurs} facture{attente.facturesFournisseurs > 1 ? "s" : ""} fournisseur échue{attente.facturesFournisseurs > 1 ? "s" : ""}</span><span>→</span></Link>
+              )}
               {attente.transferts > 0 && can(user.role, "transferts") && (
                 <Link href="/transferts" className="flex justify-between hover:text-or"><span>{attente.transferts} transfert{attente.transferts > 1 ? "s" : ""} à réceptionner</span><span className="text-gris">→</span></Link>
               )}
               {attente.impayes > 0 && marges && (
-                <Link href="/ventes?statut=a_payer" className="flex justify-between hover:text-or"><span>{attente.impayes} facture{attente.impayes > 1 ? "s" : ""} revendeur à encaisser</span><span className="text-gris">{eur0(attente.montantImpayes)}</span></Link>
+                <Link href={can(user.role, "depots") ? "/depots" : "/ventes?statut=a_payer"} className="flex justify-between hover:text-or"><span>{attente.impayes} facture{attente.impayes > 1 ? "s" : ""} revendeur à encaisser</span><span className="text-gris">{eur0(attente.montantImpayes)}</span></Link>
               )}
             </div>
           )}

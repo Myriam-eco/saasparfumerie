@@ -17,6 +17,28 @@ Cahier des charges : [Claude Doc](https://claude.ai/artifact/46TCVegH8EdY9je5bKX
 | Clients | Fiche unique boutique + e-shop + revendeurs, CA par client, consentement RGPD |
 | Paramètres | Équipe et rôles, lieux et sociétés, journal des actions sensibles |
 
+## Ce qu'ajoutent les lots 2 et 3
+
+| Module | Contenu |
+| --- | --- |
+| Production et lots | Composants achetés aux fournisseurs (jus au ml, flacons, bouchons, étuis, étiquettes) avec stock et alertes ; recette de chaque produit fini ; ordre de fabrication qui consomme les composants, fait entrer les flacons en stock, crée un numéro de lot et calcule le coût de revient (matière + façon) ; fiche de lot avec les ventes concernées (traçabilité en cas de rappel) |
+| Fournisseurs sans papier | Bon de commande PDF envoyé par e-mail depuis l'outil ; lien personnel où le fournisseur confirme la commande et la date de livraison sans compte ; relances en un clic ou automatiques ; historique des échanges (e-mails, appels, notes) et documents (devis, BL, factures, fiches IFRA) par fournisseur et par commande ; factures fournisseurs à payer |
+| Shopify et caisse | Commandes Shopify en temps réel (webhooks signés) et rattrapage manuel, liaison du catalogue par SKU, envoi du stock vers l'e-shop ; import CSV des tickets de la caisse certifiée, sans doublon ; journal des synchronisations |
+| Clôture de caisse | Encaissements du jour par moyen de paiement, fond de caisse, espèces comptées, écart, remise en banque, historique |
+| Revendeurs et dépôts | CA par revendeur, stock en dépôt-vente, relevé des ventes du dépôt transformé en facture, factures PDF avec mentions légales, envoi et relance des impayés |
+| Finance | CA et TVA collectée par société, marge, créances et dettes, CA par mois et canal, exports CSV des ventes et des achats, FEC par société |
+| Fidélité | Segments clients (fidèles, nouveaux, à relancer, occasionnels), export des e-mails des clients ayant consenti |
+
+### Configuration des connexions (variables d'environnement)
+
+| Variable | Rôle |
+| --- | --- |
+| `SHOPIFY_SHOP`, `SHOPIFY_ADMIN_TOKEN` | Boutique Shopify (`xxx.myshopify.com`) et jeton d'une application personnalisée (accès commandes, produits, stocks, emplacements) |
+| `SHOPIFY_WEBHOOK_SECRET` | Secret de signature des webhooks de commandes, à déclarer vers `/api/webhooks/shopify` |
+| `SMTP_URL`, `MAIL_FROM`, `MAIL_REPLY_TO` | Envoi des bons de commande, relances et factures (ex. `smtps://utilisateur:motdepasse@smtp.exemple.fr:465`). Sans SMTP, l'envoi est simulé et tracé (démo) |
+| `APP_URL` | Adresse publique de l'application, pour les liens envoyés aux fournisseurs |
+| `CRON_SECRET` | Active les relances automatiques : appeler chaque jour `GET /api/cron/relances` avec `Authorization: Bearer <CRON_SECRET>` |
+
 Règles métier intégrées : 2 échantillons de 2 ml sortent du stock à chaque parfum vendu ; un coffret à composer consomme ses flacons ; une remise de plus de 10 % par un conseiller est refusée ; chaque annulation, ajustement ou changement de prix est journalisé.
 
 ### Rôles
@@ -84,5 +106,5 @@ tests/             parcours de bout en bout
 
 ## Feuille de route
 
-- **Lot 2, connexions** : import automatique des commandes, clients et stock Shopify ; import des ventes de la caisse certifiée ; clôture de caisse.
-- **Lot 3, croissance** : ordres de conditionnement et numéros de lot (traçabilité cosmétique), dépôt-vente avec relevés mensuels, fidélité, exports comptables (FEC), facturation électronique.
+- **Fait** : lot 1 (socle), lot 2 (Shopify, caisse, clôture), lot 3 (production et lots, fournisseurs sans papier, dépôt-vente, factures, finance, fidélité).
+- **Ensuite** : branchement sur une plateforme agréée de facturation électronique (réception obligatoire depuis septembre 2026, émission en septembre 2027 pour les PME), connecteur direct avec la caisse choisie si elle propose une API, application mobile d'inventaire par code-barres.

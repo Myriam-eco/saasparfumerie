@@ -95,7 +95,7 @@ ok((await stock("GAM-SUB-50", 1)) === 12, "inventaire : quantité comptée appli
 await p.goto(B + "/achats/nouvelle");
 await p.selectOption("#f", { index: 1 });
 const nob = (await sql`select id from variantes where sku='GAM-NOB-100'`)[0].id;
-await p.selectOption("select >> nth=0", String(nob));
+await p.selectOption("select >> nth=0", `v${nob}`);
 await p.fill("input[type=number] >> nth=0", "10");
 await p.check("text=Déjà envoyée au fournisseur");
 await p.click("text=Créer la commande");
@@ -104,9 +104,81 @@ const n0 = await stock("GAM-NOB-100", 2);
 const champ = p.locator("input[name^=recu_]");
 await champ.fill("4");
 await p.click("text=Enregistrer la réception");
-await p.waitForSelector("[role=status]");
+await p.waitForSelector("form [role=status]");
 ok((await stock("GAM-NOB-100", 2)) === n0 + 4, "réception partielle : +4 en stock");
 ok(await p.isVisible("text=Reçue en partie"), "commande passée en « reçue en partie »");
+
+// 8 bis. Fournisseurs sans papier : envoi du bon de commande, confirmation par le fournisseur, note d'appel
+const brouillon = (await sql`select id from commandes_achat where statut = 'brouillon' order by id limit 1`)[0];
+await p.goto(`${B}/achats/${brouillon.id}`);
+const pdfBc = await ctx.request.get(`${B}/api/achats/${brouillon.id}/pdf`);
+ok(pdfBc.ok() && pdfBc.headers()["content-type"] === "application/pdf", "bon de commande PDF généré");
+await p.click("button:has-text('Envoyer le bon de commande')");
+await p.waitForSelector("text=Relancer le fournisseur");
+const bc = (await sql`select statut, jeton_fournisseur, envoyee_le from commandes_achat where id = ${brouillon.id}`)[0];
+ok(bc.statut === "envoyee" && bc.jeton_fournisseur && bc.envoyee_le, "commande envoyée avec un lien fournisseur");
+const fp = await (await b.newContext()).newPage();
+await fp.goto(`${B}/fournisseur/${bc.jeton_fournisseur}`);
+await fp.fill("#message", "Livraison confirmée");
+await fp.click("text=Envoyer ma réponse");
+await fp.waitForSelector("[role=status]");
+ok((await sql`select confirmee_le from commandes_achat where id = ${brouillon.id}`)[0].confirmee_le !== null, "le fournisseur confirme sans compte via son lien");
+const anonyme = await fp.request.get(`${B}/api/documents/1`, { maxRedirects: 0 });
+ok(anonyme.status() !== 200, "documents fournisseurs inaccessibles sans connexion");
+await p.reload();
+await p.selectOption("select[name=canal]", "appel");
+await p.fill("input[name=objet]", "Appel test e2e");
+await p.click("form:has(select[name=canal]) button[type=submit]");
+await p.waitForSelector("form:has(select[name=canal]) [role=status]");
+ok((await sql`select count(*)::int n from echanges_fournisseurs where objet = 'Appel test e2e'`)[0].n === 1, "note d'appel ajoutée à l'historique fournisseur");
+
+// 8 ter. Fabrication : ordre de fabrication, consommation des composants, lot
+const jusAvant = (await sql`select s.quantite from stocks_composants s join composants c on c.id = s.composant_id where c.nom like 'Jus L''Heure Dorée%' and s.lieu_id = 2`)[0].quantite;
+const hdoAtelier = await stock("GAM-HDO-100", 2);
+await p.goto(B + "/production");
+await p.selectOption("#varianteId", { label: "L'Heure Dorée · 100 ml" });
+await p.fill("#quantite", "10");
+await p.click("text=Fabriquer et créer le lot");
+await p.waitForURL(/\/production\/lots\/\d+/);
+const jusApres = (await sql`select s.quantite from stocks_composants s join composants c on c.id = s.composant_id where c.nom like 'Jus L''Heure Dorée%' and s.lieu_id = 2`)[0].quantite;
+ok(jusApres === jusAvant - 1020 && (await stock("GAM-HDO-100", 2)) === hdoAtelier + 10, "fabrication : 1 020 ml de jus consommés, 10 flacons entrés en stock");
+await p.goto(B + "/production");
+await p.selectOption("#varianteId", { label: "L'Heure Dorée · 100 ml" });
+await p.fill("#quantite", "99999");
+ok(await p.isVisible("text=Stock insuffisant"), "fabrication bloquée si les composants manquent");
+
+// 8 quater. Dépôt-vente et facture revendeur
+await p.goto(B + "/depots/releve");
+await p.locator("input[type=number]").first().fill("1");
+await p.click("text=Créer la facture du relevé");
+await p.waitForURL(/\/ventes\/\d+\?ok=1/);
+const idReleve = p.url().match(/ventes\/(\d+)/)[1];
+const fac = (await sql`select numero_facture, statut, canal from ventes where id = ${idReleve}`)[0];
+ok(fac.numero_facture?.startsWith("F-") && fac.statut === "a_payer" && fac.canal === "revendeur", "relevé de dépôt facturé au revendeur");
+const facPdf = await ctx.request.get(`${B}/api/ventes/${idReleve}/facture`);
+ok(facPdf.ok() && facPdf.headers()["content-type"] === "application/pdf", "facture PDF générée");
+
+// 8 quinquies. Import CSV de la caisse (idempotent) et clôture
+const j = new Date().toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" });
+const csv = `date;ticket;sku;quantite;prix_ttc;paiement\n${j} 15:00;E2E-1;GAM-SPR-01;1;9,90;Espèces\n${j} 15:05;E2E-2;GAM-SPR-02;1;9,90;Carte bancaire\n`;
+for (let i = 0; i < 2; i++) {
+  await p.goto(B + "/connexions");
+  await p.setInputFiles("#fichier", { name: "caisse.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  await p.click("button:has-text('Importer les ventes')");
+  await p.waitForSelector("form [role=status], form [role=alert]");
+}
+ok((await sql`select count(*)::int n from ventes where ref_externe like 'caisse:%:E2E-%'`)[0].n === 2, "import caisse : 2 tickets, aucun doublon au second import");
+await p.goto(B + "/caisse");
+if (await p.isVisible("#especesComptees")) {
+  await p.fill("#especesComptees", "200");
+  await p.click("button:has-text('Clôturer la caisse')");
+  await p.waitForSelector("text=Journée clôturée");
+}
+ok((await sql`select count(*)::int n from clotures`)[0].n >= 1, "clôture de caisse enregistrée");
+
+// 8 sexies. Exports comptables
+const fec = await ctx.request.get(`${B}/api/exports/fec?societe=1`);
+ok(fec.ok() && (await fec.text()).startsWith("JournalCode\tJournalLib"), "export FEC");
 
 // 9. Rôle conseiller
 await login("conseil@gamalion.fr");
@@ -122,6 +194,8 @@ ok(lieuxVus.every((t) => t === "Boutique Montreuil"), "conseiller ne voit que le
 await login("compta@gamalion.fr");
 await p.goto(B + "/stocks");
 ok(p.url().includes("refus=1"), "comptable sans accès aux stocks");
+await p.goto(B + "/finance");
+ok(p.url().endsWith("/finance"), "comptable accède à la finance");
 
 if (errs.length) { echecs++; console.log("Erreurs JavaScript :", errs); }
 await b.close(); await sql.end();

@@ -429,6 +429,8 @@ async function main() {
     update ventes v set numero_facture = 'F-' || extract(year from f.date)::int || '-' || lpad(f.n::text, 5, '0'),
       echeance = (f.date at time zone 'Europe/Paris')::date + 30
     from f where v.id = f.id`);
+  // Les trois dernières factures revendeurs restent à encaisser (dont une échue en général)
+  await db.execute(sql`update ventes set statut = 'a_payer' where id in (select id from ventes where canal = 'revendeur' order by date desc limit 3)`);
 
   // ---------- Achats ----------
   console.log("Commandes d'achat…");
