@@ -88,7 +88,7 @@ export async function creerVente(_: VenteState, formData: FormData): Promise<Ven
         venteId: v.id, varianteId: l.varianteId, quantite: l.quantite, prixUnitaireTtc: l.prixUnitaireTtc, remisePct: l.remisePct, coutUnitaire: couts.get(l.varianteId) ?? 0,
       })));
       for (const l of lignes.values()) {
-        await sortieVente(tx, { varianteId: l.varianteId, quantite: l.quantite, lieuId: data.lieuId, reference: numero, userId: user.id });
+        await sortieVente(tx, { varianteId: l.varianteId, quantite: l.quantite, lieuId: data.lieuId, reference: numero, userId: user.id, echantillons: data.canal !== "revendeur" });
       }
       if ([...lignes.values()].some((l) => l.remisePct > 10)) {
         await tx.insert(schema.journal).values({ userId: user.id, action: "remise_exceptionnelle", details: { numero, lignes: [...lignes.values()] } });

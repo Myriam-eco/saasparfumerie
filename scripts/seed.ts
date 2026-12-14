@@ -258,7 +258,7 @@ async function main() {
   for (const vs of ventesSim) for (const l of vs.lignes) {
     const comps = nomencl.get(l.ref.id);
     if (comps) comps.forEach((c) => consommer(c, vs.lieuId, l.q)); else consommer(l.ref.id, vs.lieuId, l.q);
-    const e = echantillonDe.get(l.ref.id);
+    const e = vs.canal === "revendeur" ? undefined : echantillonDe.get(l.ref.id);
     if (e) consommer(e, vs.lieuId, 2 * l.q);
   }
 
@@ -315,7 +315,7 @@ async function main() {
           mvts.push({ varianteId: c, lieuId: vs.lieuId, quantite: -l.q, type: "vente", reference: numero, date: vs.date, motif: comps ? "Composant de coffret" : null });
           stockFinal.set(k(c, vs.lieuId), (stockFinal.get(k(c, vs.lieuId)) ?? 0) - l.q);
         }
-        const e = echantillonDe.get(l.ref.id);
+        const e = vs.canal === "revendeur" ? undefined : echantillonDe.get(l.ref.id);
         if (e) {
           mvts.push({ varianteId: e, lieuId: vs.lieuId, quantite: -2 * l.q, type: "echantillon", reference: numero, date: vs.date, motif: "2 échantillons offerts par parfum" });
           stockFinal.set(k(e, vs.lieuId), (stockFinal.get(k(e, vs.lieuId)) ?? 0) - 2 * l.q);

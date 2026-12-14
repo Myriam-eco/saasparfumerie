@@ -44,7 +44,7 @@ export async function appliquerMouvement(tx: Tx, m: Mouvement) {
  */
 export async function sortieVente(
   tx: Tx,
-  params: { varianteId: number; quantite: number; lieuId: number; reference: string; userId?: number | null; date?: Date; type?: "vente" | "retour" },
+  params: { varianteId: number; quantite: number; lieuId: number; reference: string; userId?: number | null; date?: Date; type?: "vente" | "retour"; echantillons?: boolean },
 ) {
   const signe = params.type === "retour" ? 1 : -1;
   const type = params.type ?? "vente";
@@ -78,7 +78,8 @@ export async function sortieVente(
     });
   }
 
-  if (type === "vente") {
+  // Les ventes aux revendeurs (B2B) ne donnent pas lieu aux échantillons offerts au client final
+  if (type === "vente" && params.echantillons !== false) {
     const echantillon = await echantillonAssocie(tx, params.varianteId);
     if (echantillon) {
       await appliquerMouvement(tx, {

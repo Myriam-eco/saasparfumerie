@@ -52,7 +52,7 @@ export const STATUT_VENTE = {
   a_payer: { label: "À encaisser", ton: "ambre" },
   annulee: { label: "Annulée", ton: "rouge" },
 } as const;
-export const SOURCE_LABELS: Record<string, string> = { caisse: "Caisse", shopify: "Shopify", manuel: "Saisie" };
+export const SOURCE_LABELS: Record<string, string> = { caisse: "Caisse", shopify: "Shopify", manuel: "Saisie", depot: "Relevé de dépôt-vente" };
 export const MOYENS_PAIEMENT = ["Carte bancaire", "Espèces", "Virement", "Chèque", "Shopify Payments"];
 
 /** Coûts de composants : stockés en centièmes de centime (1 € = 10 000), pour les petites unités (ml). */
