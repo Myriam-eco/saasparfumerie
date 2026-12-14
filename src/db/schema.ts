@@ -1,5 +1,5 @@
 import {
-  pgTable, pgEnum, serial, integer, text, varchar, boolean, timestamp, primaryKey, index, jsonb, date,
+  pgTable, pgEnum, serial, integer, text, varchar, boolean, timestamp, primaryKey, index, uniqueIndex, jsonb, date,
 } from "drizzle-orm/pg-core";
 
 // ---------- Énumérations ----------
@@ -30,6 +30,10 @@ export const lieux = pgTable("lieux", {
   adresse: text("adresse"),
   ville: text("ville"),
   actif: boolean("actif").notNull().default(true),
+  /** Revendeur chez qui le stock est en dépôt (lieux de type depot_revendeur) */
+  clientId: integer("client_id"),
+  /** Emplacement Shopify correspondant (boutique en Shopify POS, ou entrepôt de l'e-shop) */
+  shopifyLocationId: text("shopify_location_id"),
 });
 
 export const users = pgTable("users", {
@@ -81,6 +85,8 @@ export const variantes = pgTable("variantes", {
   coutRevient: integer("cout_revient").notNull().default(0),
   seuilAlerte: integer("seuil_alerte").notNull().default(3),
   actif: boolean("actif").notNull().default(true),
+  shopifyVariantId: text("shopify_variant_id"),
+  shopifyInventoryItemId: text("shopify_inventory_item_id"),
 });
 
 // Composition d'un coffret ou d'un kit.
@@ -155,8 +161,10 @@ export const ventes = pgTable("ventes", {
   moyenPaiement: text("moyen_paiement"),
   source: text("source").notNull().default("manuel"),
   refExterne: text("ref_externe"),
+  numeroFacture: varchar("numero_facture", { length: 20 }).unique(),
+  echeance: date("echeance"),
   notes: text("notes"),
-}, (t) => [index("ventes_date_idx").on(t.date)]);
+}, (t) => [index("ventes_date_idx").on(t.date), uniqueIndex("ventes_ref_externe_idx").on(t.refExterne)]);
 
 export const venteLignes = pgTable("vente_lignes", {
   id: serial("id").primaryKey(),
@@ -213,4 +221,53 @@ export const journal = pgTable("journal", {
   userId: integer("user_id").references(() => users.id),
   action: text("action").notNull(),
   details: jsonb("details"),
+});
+
+// ---------- Lot 2 : réglages, synchronisations, clôtures de caisse ----------
+export const reglages = pgTable("reglages", {
+  cle: text("cle").primaryKey(),
+  valeur: jsonb("valeur").notNull(),
+  majLe: timestamp("maj_le", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const synchronisations = pgTable("synchronisations", {
+  id: serial("id").primaryKey(),
+  date: timestamp("date", { withTimezone: true }).notNull().defaultNow(),
+  source: text("source").notNull(),
+  operation: text("operation").notNull(),
+  statut: text("statut").notNull(),
+  resume: text("resume").notNull(),
+  details: jsonb("details"),
+  userId: integer("user_id").references(() => users.id),
+});
+
+export const clotures = pgTable("clotures", {
+  id: serial("id").primaryKey(),
+  lieuId: integer("lieu_id").notNull().references(() => lieux.id),
+  jour: date("jour").notNull(),
+  nbVentes: integer("nb_ventes").notNull(),
+  caTtc: integer("ca_ttc").notNull(),
+  parPaiement: jsonb("par_paiement").notNull(),
+  fondCaisse: integer("fond_caisse").notNull(),
+  especesComptees: integer("especes_comptees").notNull(),
+  ecart: integer("ecart").notNull(),
+  remiseBanque: integer("remise_banque").notNull().default(0),
+  notes: text("notes"),
+  userId: integer("user_id").references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("clotures_lieu_jour_idx").on(t.lieuId, t.jour)]);
+
+// ---------- Lot 3 : production et lots ----------
+export const lots = pgTable("lots", {
+  id: serial("id").primaryKey(),
+  numero: varchar("numero", { length: 30 }).notNull().unique(),
+  varianteId: integer("variante_id").notNull().references(() => variantes.id),
+  lieuId: integer("lieu_id").notNull().references(() => lieux.id),
+  fournisseurId: integer("fournisseur_id").references(() => fournisseurs.id),
+  dateFabrication: date("date_fabrication").notNull(),
+  quantite: integer("quantite").notNull(),
+  coutUnitaire: integer("cout_unitaire").notNull(),
+  notes: text("notes"),
+  userId: integer("user_id").references(() => users.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

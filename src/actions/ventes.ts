@@ -9,6 +9,7 @@ import { requirePermission } from "@/lib/guard";
 import { voitTousLesLieux } from "@/lib/permissions";
 import { prochainNumero, sortieVente, stockDisponible } from "@/lib/stock";
 import { htDepuisTtc } from "@/lib/format";
+import { annulerVenteTx, prochainNumeroFacture } from "@/lib/ventes";
 
 const Ligne = z.object({
   varianteId: z.coerce.number().int().positive(),
@@ -75,7 +76,10 @@ export async function creerVente(_: VenteState, formData: FormData): Promise<Ven
       const totalTtc = [...lignes.values()].reduce((s, l) => s + montant(l), 0);
       const coutTotal = [...lignes.values()].reduce((s, l) => s + (couts.get(l.varianteId) ?? 0) * l.quantite, 0);
       const numero = await prochainNumero(tx, "V", "ventes");
+      const facture = data.canal === "revendeur" ? await prochainNumeroFacture(tx) : null;
+      const echeance = data.canal === "revendeur" ? new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10) : null;
       const [v] = await tx.insert(schema.ventes).values({
+        numeroFacture: facture, echeance,
         numero, canal: data.canal, lieuId: data.lieuId, clientId: data.clientId, userId: user.id, totalTtc, totalHt: htDepuisTtc(totalTtc), coutTotal,
         statut: data.statut, moyenPaiement: data.moyenPaiement, source: "manuel", notes: data.notes || null,
       }).returning();
@@ -101,17 +105,9 @@ export async function annulerVente(formData: FormData) {
   const user = await requirePermission("ventes_annuler");
   const id = Number(formData.get("id"));
   const motif = String(formData.get("motif") ?? "").slice(0, 200);
-  await db.transaction(async (tx) => {
-    const [v] = await tx.select().from(schema.ventes).where(eq(schema.ventes.id, id)).for("update");
-    if (!v || v.statut === "annulee") return;
-    if (!voitTousLesLieux(user.role) && !user.lieuIds.includes(v.lieuId)) throw new Error("Accès refusé");
-    const lignes = await tx.select().from(schema.venteLignes).where(eq(schema.venteLignes.venteId, id));
-    for (const l of lignes) {
-      await sortieVente(tx, { varianteId: l.varianteId, quantite: l.quantite, lieuId: v.lieuId, reference: v.numero, userId: user.id, type: "retour" });
-    }
-    await tx.update(schema.ventes).set({ statut: "annulee" }).where(eq(schema.ventes.id, id));
-    await tx.insert(schema.journal).values({ userId: user.id, action: "annulation_vente", details: { numero: v.numero, motif, montant: v.totalTtc } });
-  });
+  const [v] = await db.select({ lieuId: schema.ventes.lieuId }).from(schema.ventes).where(eq(schema.ventes.id, id));
+  if (!v || (!voitTousLesLieux(user.role) && !user.lieuIds.includes(v.lieuId))) return;
+  await db.transaction((tx) => annulerVenteTx(tx, id, user.id, motif));
   revalidatePath("/", "layout");
   redirect(`/ventes/${id}`);
 }

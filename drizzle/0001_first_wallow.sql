@@ -1,0 +1,64 @@
+CREATE TABLE "clotures" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"lieu_id" integer NOT NULL,
+	"jour" date NOT NULL,
+	"nb_ventes" integer NOT NULL,
+	"ca_ttc" integer NOT NULL,
+	"par_paiement" jsonb NOT NULL,
+	"fond_caisse" integer NOT NULL,
+	"especes_comptees" integer NOT NULL,
+	"ecart" integer NOT NULL,
+	"remise_banque" integer DEFAULT 0 NOT NULL,
+	"notes" text,
+	"user_id" integer,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "lots" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"numero" varchar(30) NOT NULL,
+	"variante_id" integer NOT NULL,
+	"lieu_id" integer NOT NULL,
+	"fournisseur_id" integer,
+	"date_fabrication" date NOT NULL,
+	"quantite" integer NOT NULL,
+	"cout_unitaire" integer NOT NULL,
+	"notes" text,
+	"user_id" integer,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "lots_numero_unique" UNIQUE("numero")
+);
+--> statement-breakpoint
+CREATE TABLE "reglages" (
+	"cle" text PRIMARY KEY NOT NULL,
+	"valeur" jsonb NOT NULL,
+	"maj_le" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "synchronisations" (
+	"id" serial PRIMARY KEY NOT NULL,
+	"date" timestamp with time zone DEFAULT now() NOT NULL,
+	"source" text NOT NULL,
+	"operation" text NOT NULL,
+	"statut" text NOT NULL,
+	"resume" text NOT NULL,
+	"details" jsonb,
+	"user_id" integer
+);
+--> statement-breakpoint
+ALTER TABLE "lieux" ADD COLUMN "client_id" integer;--> statement-breakpoint
+ALTER TABLE "lieux" ADD COLUMN "shopify_location_id" text;--> statement-breakpoint
+ALTER TABLE "variantes" ADD COLUMN "shopify_variant_id" text;--> statement-breakpoint
+ALTER TABLE "variantes" ADD COLUMN "shopify_inventory_item_id" text;--> statement-breakpoint
+ALTER TABLE "ventes" ADD COLUMN "numero_facture" varchar(20);--> statement-breakpoint
+ALTER TABLE "ventes" ADD COLUMN "echeance" date;--> statement-breakpoint
+ALTER TABLE "clotures" ADD CONSTRAINT "clotures_lieu_id_lieux_id_fk" FOREIGN KEY ("lieu_id") REFERENCES "public"."lieux"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "clotures" ADD CONSTRAINT "clotures_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "lots" ADD CONSTRAINT "lots_variante_id_variantes_id_fk" FOREIGN KEY ("variante_id") REFERENCES "public"."variantes"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "lots" ADD CONSTRAINT "lots_lieu_id_lieux_id_fk" FOREIGN KEY ("lieu_id") REFERENCES "public"."lieux"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "lots" ADD CONSTRAINT "lots_fournisseur_id_fournisseurs_id_fk" FOREIGN KEY ("fournisseur_id") REFERENCES "public"."fournisseurs"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "lots" ADD CONSTRAINT "lots_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "synchronisations" ADD CONSTRAINT "synchronisations_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE UNIQUE INDEX "clotures_lieu_jour_idx" ON "clotures" USING btree ("lieu_id","jour");--> statement-breakpoint
+CREATE UNIQUE INDEX "ventes_ref_externe_idx" ON "ventes" USING btree ("ref_externe");--> statement-breakpoint
+ALTER TABLE "ventes" ADD CONSTRAINT "ventes_numero_facture_unique" UNIQUE("numero_facture");
