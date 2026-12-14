@@ -84,3 +84,15 @@ export const MOUVEMENT_COMPOSANT: Record<string, string> = {
 
 /** « pièce » s'affiche « u. » dans les quantités (20 u., 2 040 ml). */
 export const unite = (u: string) => (u === "pièce" ? "u." : u);
+
+export const TYPE_DOCUMENT: Record<string, string> = {
+  devis: "Devis",
+  bon_commande: "Bon de commande",
+  confirmation: "Confirmation",
+  bon_livraison: "Bon de livraison",
+  facture: "Facture",
+  fiche_technique: "Fiche technique, IFRA, FDS",
+  certificat: "Certificat",
+  autre: "Autre",
+};
+export const taille = (o: number) => (o < 1024 * 1024 ? `${Math.max(1, Math.round(o / 1024))} Ko` : `${(o / 1024 / 1024).toFixed(1).replace(".", ",")} Mo`);

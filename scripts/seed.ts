@@ -9,6 +9,8 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import bcrypt from "bcryptjs";
 import { eq, sql } from "drizzle-orm";
+import { randomBytes } from "node:crypto";
+import { PDFDocument, StandardFonts } from "pdf-lib";
 import * as schema from "../src/db/schema";
 
 const client = postgres(process.env.DATABASE_URL!, { max: 1 });
@@ -30,7 +32,7 @@ const ht = (ttc: number) => Math.round(ttc / (1 + TVA));
 
 async function main() {
   console.log("Nettoyage…");
-  await db.execute(sql`truncate table reglages, synchronisations, clotures, lots, recettes, mouvements_composants, stocks_composants, composants, journal, commande_achat_lignes, commandes_achat, fournisseurs, vente_lignes, ventes, clients,
+  await db.execute(sql`truncate table documents_fournisseurs, echanges_fournisseurs, reglages, synchronisations, clotures, lots, recettes, mouvements_composants, stocks_composants, composants, journal, commande_achat_lignes, commandes_achat, fournisseurs, vente_lignes, ventes, clients,
     transfert_lignes, transferts, mouvements, stocks, nomenclatures, variantes, produits, gammes, user_lieux, users, lieux, societes restart identity cascade`);
 
   // ---------- Sociétés et lieux ----------
@@ -450,6 +452,47 @@ async function main() {
   await cmd(5, conditionneur, "brouillon", 1, [
     { designation: "Conditionnement L'Heure Dorée 100 ml", varianteSku: "GAM-HDO-100", q: 60, recu: 0, pu: 1200 },
     { designation: "Conditionnement Noble Caractère 50 ml", varianteSku: "GAM-NOB-50", q: 40, recu: 0, pu: 900 },
+  ]);
+
+  // ---------- Échanges et documents fournisseurs (exemples) ----------
+  const pdfExemple = async (titre: string, lignes: string[]) => {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    const page = doc.addPage([595, 842]);
+    page.drawText(titre, { x: 50, y: 780, size: 16, font });
+    lignes.forEach((l, i) => page.drawText(l, { x: 50, y: 740 - i * 16, size: 10, font }));
+    return Buffer.from(await doc.save());
+  };
+  const commandes = await db.select().from(schema.commandesAchat).orderBy(schema.commandesAchat.id);
+  for (const c of commandes) {
+    if (c.statut === "brouillon") continue;
+    const f = fournisseursRows.find((x) => x.id === c.fournisseurId)!;
+    const envoi = new Date(c.date.getTime() + 2 * 3600_000);
+    const confirme = c.statut !== "envoyee";
+    await db.update(schema.commandesAchat).set({
+      jetonFournisseur: randomBytes(24).toString("base64url"), envoyeeLe: envoi,
+      confirmeeLe: confirme ? new Date(envoi.getTime() + 86400_000) : null, dateConfirmee: confirme ? c.datePrevue : null,
+    }).where(eq(schema.commandesAchat.id, c.id));
+    await db.insert(schema.echangesFournisseurs).values([
+      { fournisseurId: f.id, commandeId: c.id, date: envoi, canal: "email", sens: "sortant", objet: `Bon de commande ${c.numero} · Maison Gamalion`, contenu: `Bonjour,\n\nVeuillez trouver ci-joint notre bon de commande ${c.numero}.`, statut: "envoye", userId: direction.id },
+      ...(confirme ? [{ fournisseurId: f.id, commandeId: c.id, date: new Date(envoi.getTime() + 86400_000), canal: "portail", sens: "entrant", objet: `Commande ${c.numero} confirmée, livraison le ${c.datePrevue}`, contenu: "Bonne réception, nous lançons la préparation.", statut: "recu" }] : []),
+    ]);
+    await db.insert(schema.documentsFournisseurs).values({
+      fournisseurId: f.id, commandeId: c.id, type: "bon_commande", nom: `${c.numero}.pdf`, mime: "application/pdf",
+      contenu: await pdfExemple(`Bon de commande ${c.numero}`, [f.nom, `Total HT : ${(c.totalHt / 100).toFixed(2)} EUR`]), taille: 1500, montantHt: c.totalHt, date: envoi, userId: direction.id,
+    });
+    if (c.statut === "recue" || c.statut === "partielle") {
+      const facture = await pdfExemple(`Facture ${f.nom}`, [`Commande ${c.numero}`, `Montant HT : ${(c.totalHt / 100).toFixed(2)} EUR`, "Document d'exemple"]);
+      const echeance = new Date(c.date.getTime() + 75 * 86400_000).toISOString().slice(0, 10);
+      await db.insert(schema.documentsFournisseurs).values([
+        { fournisseurId: f.id, commandeId: c.id, type: "bon_livraison", nom: `BL ${c.numero}.pdf`, mime: "application/pdf", contenu: await pdfExemple(`Bon de livraison`, [c.numero]), taille: 1200, userId: direction.id },
+        { fournisseurId: f.id, commandeId: c.id, type: "facture", nom: `Facture ${c.numero}.pdf`, mime: "application/pdf", contenu: facture, taille: facture.length, montantHt: c.totalHt, echeance, payee: c.numero.endsWith("1"), userId: direction.id },
+      ]);
+    }
+  }
+  await db.insert(schema.echangesFournisseurs).values([
+    { fournisseurId: labo.id, canal: "appel", sens: "note", objet: "Tarifs 2027 des jus", contenu: "Hausse annoncée de 4 % au 1er février sur les extraits. Négocier un volume annuel sur L'Heure Dorée.", statut: "envoye", userId: direction.id, date: new Date(fin.getTime() - 5 * 86400_000) },
+    { fournisseurId: verrerie.id, canal: "note", sens: "note", objet: "Minimum de commande", contenu: "Minimum 400 flacons par référence, délai 6 semaines en fin d'année.", statut: "envoye", userId: direction.id, date: new Date(fin.getTime() - 30 * 86400_000) },
   ]);
 
   // ---------- Un transfert en cours ----------

@@ -1,5 +1,5 @@
 import {
-  pgTable, pgEnum, serial, integer, text, varchar, boolean, timestamp, primaryKey, index, uniqueIndex, jsonb, date,
+  pgTable, pgEnum, serial, integer, text, varchar, boolean, timestamp, primaryKey, index, uniqueIndex, jsonb, date, customType,
 } from "drizzle-orm/pg-core";
 
 // ---------- Énumérations ----------
@@ -202,6 +202,13 @@ export const commandesAchat = pgTable("commandes_achat", {
   totalHt: integer("total_ht").notNull().default(0),
   notes: text("notes"),
   userId: integer("user_id").references(() => users.id),
+  /** Lien de confirmation envoyé au fournisseur (page publique sans compte) */
+  jetonFournisseur: varchar("jeton_fournisseur", { length: 64 }).unique(),
+  envoyeeLe: timestamp("envoyee_le", { withTimezone: true }),
+  confirmeeLe: timestamp("confirmee_le", { withTimezone: true }),
+  dateConfirmee: date("date_confirmee"),
+  derniereRelance: timestamp("derniere_relance", { withTimezone: true }),
+  nbRelances: integer("nb_relances").notNull().default(0),
 });
 
 export const commandeAchatLignes = pgTable("commande_achat_lignes", {
@@ -314,3 +321,41 @@ export const recettes = pgTable("recettes", {
   composantId: integer("composant_id").notNull().references(() => composants.id),
   quantite: integer("quantite").notNull(),
 }, (t) => [primaryKey({ columns: [t.varianteId, t.composantId] })]);
+
+// ---------- Fournisseurs sans papier : documents et échanges ----------
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => "bytea" });
+
+export const documentTypeEnum = pgEnum("document_type", ["devis", "bon_commande", "confirmation", "bon_livraison", "facture", "fiche_technique", "certificat", "autre"]);
+
+/** Documents d'un fournisseur (devis, factures, BL, fiches IFRA…), stockés en base. */
+export const documentsFournisseurs = pgTable("documents_fournisseurs", {
+  id: serial("id").primaryKey(),
+  fournisseurId: integer("fournisseur_id").notNull().references(() => fournisseurs.id, { onDelete: "cascade" }),
+  commandeId: integer("commande_id").references(() => commandesAchat.id, { onDelete: "set null" }),
+  type: documentTypeEnum("type").notNull(),
+  nom: text("nom").notNull(),
+  mime: text("mime").notNull(),
+  taille: integer("taille").notNull(),
+  contenu: bytea("contenu").notNull(),
+  montantHt: integer("montant_ht"),
+  echeance: date("echeance"),
+  payee: boolean("payee").notNull().default(false),
+  date: timestamp("date", { withTimezone: true }).notNull().defaultNow(),
+  userId: integer("user_id").references(() => users.id),
+}, (t) => [index("documents_fournisseur_idx").on(t.fournisseurId)]);
+
+/** Historique des échanges : e-mails envoyés, réponses du fournisseur via son lien, appels et notes. */
+export const echangesFournisseurs = pgTable("echanges_fournisseurs", {
+  id: serial("id").primaryKey(),
+  fournisseurId: integer("fournisseur_id").notNull().references(() => fournisseurs.id, { onDelete: "cascade" }),
+  commandeId: integer("commande_id").references(() => commandesAchat.id, { onDelete: "set null" }),
+  date: timestamp("date", { withTimezone: true }).notNull().defaultNow(),
+  /** email, portail (réponse via le lien), appel, note */
+  canal: text("canal").notNull(),
+  sens: text("sens").notNull(),
+  objet: text("objet").notNull(),
+  contenu: text("contenu"),
+  /** envoye, echec, simule (messagerie non configurée), recu */
+  statut: text("statut").notNull().default("envoye"),
+  userId: integer("user_id").references(() => users.id),
+}, (t) => [index("echanges_fournisseur_idx").on(t.fournisseurId)]);

@@ -1,5 +1,5 @@
 {
-  "id": "642f6e32-2fb2-4c1f-8fc7-b1fc1b961a78",
+  "id": "5d8e6242-f1a6-477b-a7d4-a794ea6a213b",
   "prevId": "9e2440e1-2a1b-46e9-a74e-97675f55975c",
   "version": "7",
   "dialect": "postgresql",
@@ -366,6 +366,43 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
+        },
+        "jeton_fournisseur": {
+          "name": "jeton_fournisseur",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "envoyee_le": {
+          "name": "envoyee_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "confirmee_le": {
+          "name": "confirmee_le",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "date_confirmee": {
+          "name": "date_confirmee",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "derniere_relance": {
+          "name": "derniere_relance",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "nb_relances": {
+          "name": "nb_relances",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {},
@@ -417,6 +454,13 @@
           "nullsNotDistinct": false,
           "columns": [
             "numero"
+          ]
+        },
+        "commandes_achat_jeton_fournisseur_unique": {
+          "name": "commandes_achat_jeton_fournisseur_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "jeton_fournisseur"
           ]
         }
       },
@@ -490,6 +534,287 @@
           "tableTo": "fournisseurs",
           "columnsFrom": [
             "fournisseur_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.documents_fournisseurs": {
+      "name": "documents_fournisseurs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "fournisseur_id": {
+          "name": "fournisseur_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "commande_id": {
+          "name": "commande_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "type": {
+          "name": "type",
+          "type": "document_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nom": {
+          "name": "nom",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "mime": {
+          "name": "mime",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "taille": {
+          "name": "taille",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contenu": {
+          "name": "contenu",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "montant_ht": {
+          "name": "montant_ht",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "echeance": {
+          "name": "echeance",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payee": {
+          "name": "payee",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "date": {
+          "name": "date",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "documents_fournisseur_idx": {
+          "name": "documents_fournisseur_idx",
+          "columns": [
+            {
+              "expression": "fournisseur_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "documents_fournisseurs_fournisseur_id_fournisseurs_id_fk": {
+          "name": "documents_fournisseurs_fournisseur_id_fournisseurs_id_fk",
+          "tableFrom": "documents_fournisseurs",
+          "tableTo": "fournisseurs",
+          "columnsFrom": [
+            "fournisseur_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "documents_fournisseurs_commande_id_commandes_achat_id_fk": {
+          "name": "documents_fournisseurs_commande_id_commandes_achat_id_fk",
+          "tableFrom": "documents_fournisseurs",
+          "tableTo": "commandes_achat",
+          "columnsFrom": [
+            "commande_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "documents_fournisseurs_user_id_users_id_fk": {
+          "name": "documents_fournisseurs_user_id_users_id_fk",
+          "tableFrom": "documents_fournisseurs",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.echanges_fournisseurs": {
+      "name": "echanges_fournisseurs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "fournisseur_id": {
+          "name": "fournisseur_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "commande_id": {
+          "name": "commande_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "date": {
+          "name": "date",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "canal": {
+          "name": "canal",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sens": {
+          "name": "sens",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "objet": {
+          "name": "objet",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contenu": {
+          "name": "contenu",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "statut": {
+          "name": "statut",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'envoye'"
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "echanges_fournisseur_idx": {
+          "name": "echanges_fournisseur_idx",
+          "columns": [
+            {
+              "expression": "fournisseur_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "echanges_fournisseurs_fournisseur_id_fournisseurs_id_fk": {
+          "name": "echanges_fournisseurs_fournisseur_id_fournisseurs_id_fk",
+          "tableFrom": "echanges_fournisseurs",
+          "tableTo": "fournisseurs",
+          "columnsFrom": [
+            "fournisseur_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "echanges_fournisseurs_commande_id_commandes_achat_id_fk": {
+          "name": "echanges_fournisseurs_commande_id_commandes_achat_id_fk",
+          "tableFrom": "echanges_fournisseurs",
+          "tableTo": "commandes_achat",
+          "columnsFrom": [
+            "commande_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "echanges_fournisseurs_user_id_users_id_fk": {
+          "name": "echanges_fournisseurs_user_id_users_id_fk",
+          "tableFrom": "echanges_fournisseurs",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
           ],
           "columnsTo": [
             "id"
@@ -2402,6 +2727,20 @@
         "etui",
         "coffret",
         "etiquette",
+        "autre"
+      ]
+    },
+    "public.document_type": {
+      "name": "document_type",
+      "schema": "public",
+      "values": [
+        "devis",
+        "bon_commande",
+        "confirmation",
+        "bon_livraison",
+        "facture",
+        "fiche_technique",
+        "certificat",
         "autre"
       ]
     },
