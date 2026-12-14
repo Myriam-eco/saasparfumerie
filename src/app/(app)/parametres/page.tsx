@@ -21,7 +21,7 @@ export default async function ParametresPage({ searchParams }: PageProps<"/param
   const user = await requirePermission("parametres");
   const sp = await searchParams;
   const onglet = sp.onglet === "lieux" || sp.onglet === "journal" ? sp.onglet : "equipe";
-  const [societes, lieux, membres, liens, journal] = await Promise.all([
+  const [societes, lieux, membres, liens, journal, revendeurs] = await Promise.all([
     db.select().from(schema.societes).orderBy(asc(schema.societes.id)),
     db.select().from(schema.lieux).orderBy(asc(schema.lieux.id)),
     db.select().from(schema.users).orderBy(asc(schema.users.id)),
@@ -29,6 +29,7 @@ export default async function ParametresPage({ searchParams }: PageProps<"/param
     onglet === "journal"
       ? db.select({ j: schema.journal, nom: schema.users.nom }).from(schema.journal).leftJoin(schema.users, eq(schema.users.id, schema.journal.userId)).orderBy(desc(schema.journal.date)).limit(100)
       : Promise.resolve([]),
+    db.select({ id: schema.clients.id, nom: schema.clients.nom }).from(schema.clients).where(eq(schema.clients.estRevendeur, true)).orderBy(asc(schema.clients.nom)),
   ]);
 
   const champsLieu = (l?: (typeof lieux)[number]) => (
@@ -44,6 +45,14 @@ export default async function ParametresPage({ searchParams }: PageProps<"/param
       </div>
       <div><label className="etiquette">Adresse</label><input name="adresse" defaultValue={l?.adresse ?? ""} className="champ" /></div>
       <div><label className="etiquette">Ville</label><input name="ville" defaultValue={l?.ville ?? ""} className="champ" /></div>
+      <div className="sm:col-span-2">
+        <label className="etiquette">Revendeur (dépôt-vente)</label>
+        <select name="clientId" defaultValue={l?.clientId ?? ""} className="champ"><option value="">–</option>{revendeurs.map((r) => <option key={r.id} value={r.id}>{r.nom}</option>)}</select>
+      </div>
+      <div className="sm:col-span-2">
+        <label className="etiquette">Emplacement Shopify (identifiant)</label>
+        <input name="shopifyLocationId" defaultValue={l?.shopifyLocationId ?? ""} className="champ" placeholder="gid://shopify/Location/123 ou 123" />
+      </div>
     </div>
   );
 
