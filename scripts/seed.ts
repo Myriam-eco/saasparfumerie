@@ -189,10 +189,11 @@ async function main() {
     { nom: "Transporteur (exemple)", categorie: "Logistique", ville: "Île-de-France", delaiJours: 2, conditionsPaiement: "Prélèvement mensuel" },
   ]).returning();
 
-  // ---------- Ventes simulées sur 14 mois ----------
+  // ---------- Ventes simulées depuis l'ouverture ----------
   console.log("Simulation des ventes…");
   const fin = new Date();
-  const debut = new Date(fin.getFullYear() - 1, fin.getMonth() - 1, 1);
+  // Début d'activité de la boutique : février 2025 (création de Gamalion Paris)
+  const debut = new Date(2025, 1, 7);
   type LigneSim = { ref: Ref; q: number; prix: number };
   type VenteSim = { date: Date; canal: "boutique" | "eshop" | "revendeur" | "salon"; lieuId: number; clientId: number | null; lignes: LigneSim[]; paiement: string; statut: "payee" | "a_payer" };
   const ventesSim: VenteSim[] = [];

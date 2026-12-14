@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { and, eq } from "drizzle-orm";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { db, schema } from "@/db";
 import { requirePermission } from "@/lib/guard";
 import { voitTousLesLieux } from "@/lib/permissions";

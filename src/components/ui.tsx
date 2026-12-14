@@ -1,11 +1,11 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-export function PageHeader({ surtitre, titre, description, actions }: { surtitre?: string; titre: string; description?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({ surtitre, titre, description, actions }: { surtitre?: ReactNode; titre: string; description?: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mb-8 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        {surtitre && <p className="surtitre">{surtitre}</p>}
+        {surtitre && <div className="surtitre">{surtitre}</div>}
         <h1 className="mt-1 text-4xl leading-tight sm:text-[2.6rem]">{titre}</h1>
         {description && <p className="mt-2 max-w-2xl text-sm text-gris">{description}</p>}
       </div>

@@ -37,11 +37,10 @@
 @layer components {
   .carte { @apply rounded-2xl border border-sable bg-white/80 shadow-[0_1px_0_rgba(20,19,17,0.03)]; }
   .surtitre { @apply text-[11px] font-medium uppercase tracking-[0.18em] text-gris; }
-  .btn { @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50; }
-  .btn-primaire { @apply btn bg-encre text-ivoire hover:bg-encre-2; }
-  .btn-or { @apply btn bg-or text-white hover:bg-[#8f7240]; }
-  .btn-secondaire { @apply btn border border-sable bg-white text-encre hover:bg-ivoire-2; }
-  .btn-discret { @apply btn text-gris hover:bg-ivoire-2 hover:text-encre; }
+  .btn-primaire { @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50 bg-encre text-ivoire hover:bg-encre-2; }
+  .btn-or { @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50 bg-or text-white hover:bg-[#8f7240]; }
+  .btn-secondaire { @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50 border border-sable bg-white text-encre hover:bg-ivoire-2; }
+  .btn-discret { @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50 text-gris hover:bg-ivoire-2 hover:text-encre; }
   .champ { @apply w-full rounded-xl border border-sable bg-white px-3 py-2 text-sm text-encre placeholder:text-gris-clair focus:border-or focus:outline-none focus:ring-2 focus:ring-or/20; }
   .etiquette { @apply mb-1 block text-xs font-medium text-gris; }
   .tableau { @apply w-full text-sm; }

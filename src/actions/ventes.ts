@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { eq, inArray } from "drizzle-orm";
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { db, schema } from "@/db";
 import { requirePermission } from "@/lib/guard";
 import { voitTousLesLieux } from "@/lib/permissions";
@@ -12,7 +12,7 @@ import { htDepuisTtc } from "@/lib/format";
 
 const Ligne = z.object({
   varianteId: z.coerce.number().int().positive(),
-  quantite: z.coerce.number().int().min(1).max(999),
+  quantite: z.coerce.number().int().min(1).max(9999, { error: "Quantité trop élevée." }),
   prixUnitaireTtc: z.coerce.number().int().min(0),
   remisePct: z.coerce.number().int().min(0).max(100).default(0),
 });
