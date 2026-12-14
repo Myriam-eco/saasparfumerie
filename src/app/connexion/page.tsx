@@ -32,6 +32,19 @@ export default async function ConnexionPage() {
           <p className="surtitre">Espace de gestion</p>
           <h1 className="mt-2 text-4xl">Connexion</h1>
           <LoginForm />
+          {process.env.DEMO === "1" && (
+            <div className="mt-8 rounded-xl border border-or/40 bg-or-pale/60 p-4 text-sm">
+              <p className="font-medium">Démonstration</p>
+              <p className="mt-1 text-gris">Données de démonstration. Mot de passe pour tous les comptes : <strong className="text-encre">Gamalion2026!</strong></p>
+              <ul className="mt-2 space-y-0.5 text-gris">
+                <li><strong className="text-encre">direction@gamalion.fr</strong> · dirigeant</li>
+                <li>montreuil@gamalion.fr · responsable de boutique</li>
+                <li>conseil@gamalion.fr · conseiller de vente</li>
+                <li>logistique@gamalion.fr · logistique</li>
+                <li>compta@gamalion.fr · comptable</li>
+              </ul>
+            </div>
+          )}
         </div>
       </section>
     </main>
