@@ -46,3 +46,11 @@ export const MOUVEMENT_LABELS = {
   production: "Conditionnement",
   inventaire: "Inventaire",
 } as const;
+
+export const STATUT_VENTE = {
+  payee: { label: "Payée", ton: "vert" },
+  a_payer: { label: "À encaisser", ton: "ambre" },
+  annulee: { label: "Annulée", ton: "rouge" },
+} as const;
+export const SOURCE_LABELS: Record<string, string> = { caisse: "Caisse", shopify: "Shopify", manuel: "Saisie" };
+export const MOYENS_PAIEMENT = ["Carte bancaire", "Espèces", "Virement", "Chèque", "Shopify Payments"];
