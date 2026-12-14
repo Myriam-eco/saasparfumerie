@@ -1,0 +1,29 @@
+# Démo en ligne sur Render (offre gratuite) : application + base PostgreSQL.
+# Render > New > Blueprint > choisir ce dépôt. Tout se configure seul.
+databases:
+  - name: gamalion-db
+    plan: free
+    region: frankfurt
+    databaseName: gamalion
+    user: gamalion
+
+services:
+  - type: web
+    name: gamalion-gestion
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci && npm run build
+    startCommand: npm run start:prod
+    healthCheckPath: /connexion
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: gamalion-db
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DEMO
+        value: "1"
