@@ -14,6 +14,7 @@ import { eq, sql } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import * as schema from "../src/db/schema";
+import { motDePasseProvisoire } from "../src/lib/mots-de-passe";
 
 const client = postgres(process.env.DATABASE_URL!, { max: 1 });
 const db = drizzle(client, { schema });
@@ -30,6 +31,11 @@ const pondere = <T,>(t: [T, number][]) => {
 };
 
 const VIERGE = process.argv.includes("--vierge");
+/**
+ * Installation réelle (--production) : base vierge, un seul compte dirigeant avec un mot de passe provisoire
+ * aléatoire (ou ADMIN_PASSWORD), à changer à la première connexion. Aucun compte de démonstration.
+ */
+const PRODUCTION = process.argv.includes("--production");
 const TVA = 0.2;
 const ht = (ttc: number) => Math.round(ttc / (1 + TVA));
 
@@ -53,8 +59,18 @@ async function main() {
   const [boutique, atelier, eshop, depot] = lieuxRows;
 
   // ---------- Équipe (comptes de démonstration) ----------
+  if (PRODUCTION) {
+    const email = (process.env.ADMIN_EMAIL || "direction@gamalion.fr").trim().toLowerCase();
+    const mdp = process.env.ADMIN_PASSWORD || motDePasseProvisoire();
+    await db.insert(schema.users).values({ nom: "Direction", email, passwordHash: await bcrypt.hash(mdp, 10), role: "dirigeant", doitChangerMdp: true });
+    console.log("──────────────────────────────────────────────────────────");
+    console.log(` Premier compte : ${email}`);
+    console.log(` Mot de passe provisoire : ${process.env.ADMIN_PASSWORD ? "(celui de ADMIN_PASSWORD)" : mdp}`);
+    console.log(" À changer à la première connexion. Créez ensuite l'équipe dans Paramètres.");
+    console.log("──────────────────────────────────────────────────────────");
+  }
   const hash = await bcrypt.hash("Gamalion2026!", 10);
-  const usersRows = await db.insert(schema.users).values([
+  const usersRows = PRODUCTION ? [] : await db.insert(schema.users).values([
     { nom: "Direction Gamalion", email: "direction@gamalion.fr", passwordHash: hash, role: "dirigeant" },
     { nom: "Responsable Montreuil", email: "montreuil@gamalion.fr", passwordHash: hash, role: "responsable" },
     { nom: "Conseiller Montreuil", email: "conseil@gamalion.fr", passwordHash: hash, role: "conseiller" },
@@ -62,10 +78,13 @@ async function main() {
     { nom: "Cabinet comptable", email: "compta@gamalion.fr", passwordHash: hash, role: "comptable" },
   ]).returning();
   const [direction, responsable, conseiller] = usersRows;
-  await db.insert(schema.userLieux).values([
-    { userId: responsable.id, lieuId: boutique.id },
-    { userId: conseiller.id, lieuId: boutique.id },
-  ]);
+  if (PRODUCTION && !VIERGE) throw new Error("--production s'utilise avec --vierge.");
+  if (!PRODUCTION) {
+    await db.insert(schema.userLieux).values([
+      { userId: responsable.id, lieuId: boutique.id },
+      { userId: conseiller.id, lieuId: boutique.id },
+    ]);
+  }
 
   // ---------- Catalogue (source : maisongamalion.fr) ----------
   const [promesse, yelimane, coffrets, maison] = await db.insert(schema.gammes).values([
@@ -168,7 +187,7 @@ async function main() {
   if (VIERGE) {
     // Démarrage à zéro : aucune donnée chiffrée, tout se saisit ou s'importe depuis l'outil
     await db.insert(schema.reglages).values({ cle: "donnees.mode", valeur: "vierge" });
-    console.log("Base prête, sans aucune donnée chiffrée. Connexion : direction@gamalion.fr / Gamalion2026!");
+    console.log(PRODUCTION ? "Base prête, sans aucune donnée chiffrée." : "Base prête, sans aucune donnée chiffrée. Connexion : direction@gamalion.fr / Gamalion2026!");
     await client.end();
     return;
   }

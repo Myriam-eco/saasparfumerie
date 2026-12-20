@@ -44,7 +44,7 @@ export function FormulaireCommande(props: {
             <div key={l.cle} className="grid grid-cols-12 items-end gap-2 rounded-xl bg-ivoire/60 p-3">
               <div className="col-span-12 md:col-span-4">
                 <label className="etiquette">Article ou composant</label>
-                <select className="champ" value={l.composantId ? `c${l.composantId}` : l.varianteId ? `v${l.varianteId}` : ""} onChange={(e) => {
+                <select aria-label="Article ou composant" className="champ" value={l.composantId ? `c${l.composantId}` : l.varianteId ? `v${l.varianteId}` : ""} onChange={(e) => {
                   const val = e.target.value;
                   const c = val.startsWith("c") ? props.composants.find((x) => x.id === Number(val.slice(1))) : undefined;
                   const v = val.startsWith("v") ? props.variantes.find((x) => x.id === Number(val.slice(1))) : undefined;
@@ -63,15 +63,15 @@ export function FormulaireCommande(props: {
               </div>
               <div className="col-span-12 md:col-span-4">
                 <label className="etiquette">Désignation</label>
-                <input className="champ" required value={l.designation} onChange={(e) => maj(l.cle, { designation: e.target.value })} placeholder="Flacon 100 ml verre recyclé" />
+                <input aria-label="Désignation" className="champ" required value={l.designation} onChange={(e) => maj(l.cle, { designation: e.target.value })} placeholder="Flacon 100 ml verre recyclé" />
               </div>
               <div className="col-span-4 md:col-span-1">
                 <label className="etiquette">Qté</label>
-                <input type="number" min={1} className="champ" value={l.quantite} onChange={(e) => maj(l.cle, { quantite: Math.max(1, Number(e.target.value)) })} />
+                <input aria-label="Qté" type="number" min={1} className="champ" value={l.quantite} onChange={(e) => maj(l.cle, { quantite: Math.max(1, Number(e.target.value)) })} />
               </div>
               <div className="col-span-6 md:col-span-2">
                 <label className="etiquette">PU HT €</label>
-                <input type="number" min={0} step="0.01" className="champ" value={(l.pu / 100).toFixed(2)} onChange={(e) => maj(l.cle, { pu: Math.round(Number(e.target.value) * 100) })} />
+                <input aria-label="PU HT €" type="number" min={0} step="0.01" className="champ" value={(l.pu / 100).toFixed(2)} onChange={(e) => maj(l.cle, { pu: Math.round(Number(e.target.value) * 100) })} />
               </div>
               <button type="button" aria-label="Retirer" className="btn-discret col-span-2 p-2 md:col-span-1" onClick={() => setLignes((ls) => (ls.length > 1 ? ls.filter((x) => x.cle !== l.cle) : ls))}><Trash2 size={16} /></button>
             </div>

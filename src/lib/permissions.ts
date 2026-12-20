@@ -55,3 +55,8 @@ export function can(role: Role, permission: Permission): boolean {
 export function voitTousLesLieux(role: Role): boolean {
   return role === "dirigeant" || role === "comptable" || role === "logistique";
 }
+
+/** L'utilisateur peut-il agir sur ce lieu (vendre, compter, envoyer, réceptionner) ? */
+export function accesLieu(user: { role: Role; lieuIds: number[] }, lieuId: number): boolean {
+  return voitTousLesLieux(user.role) || user.lieuIds.includes(lieuId);
+}

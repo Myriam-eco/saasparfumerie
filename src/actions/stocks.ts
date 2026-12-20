@@ -6,8 +6,8 @@ import { and, eq } from "drizzle-orm";
 import { z } from "@/lib/zod";
 import { db, schema } from "@/db";
 import { requirePermission } from "@/lib/guard";
-import { voitTousLesLieux } from "@/lib/permissions";
-import { appliquerMouvement, prochainNumero, stockDisponible } from "@/lib/stock";
+import { accesLieu } from "@/lib/permissions";
+import { appliquerMouvement, prochainNumero, stockDisponible, verrouillerLieu } from "@/lib/stock";
 
 export type FormState = { error?: string; ok?: string } | undefined;
 
@@ -25,10 +25,11 @@ export async function ajusterStock(_: FormState, fd: FormData): Promise<FormStat
   const p = Ajustement.safeParse(Object.fromEntries(fd));
   if (!p.success) return { error: p.error.issues[0].message };
   const { varianteId, lieuId, mode, valeur, motif } = p.data;
-  if (!voitTousLesLieux(user.role) && !user.lieuIds.includes(lieuId)) return { error: "Vous n'avez pas accès à ce lieu." };
+  if (!accesLieu(user, lieuId)) return { error: "Vous n'avez pas accès à ce lieu." };
   let delta = 0;
   try {
   await db.transaction(async (tx) => {
+    await verrouillerLieu(tx, lieuId);
     const actuel = (await stockDisponible(tx, lieuId, [varianteId])).get(varianteId) ?? 0;
     delta = mode === "compte" ? valeur - actuel : valeur;
     if (actuel + delta < 0) throw new Error("Le stock ne peut pas devenir négatif.");
@@ -58,9 +59,11 @@ export async function creerTransfert(_: FormState, fd: FormData): Promise<FormSt
     return { error: e instanceof z.ZodError ? e.issues[0].message : "Formulaire invalide." };
   }
   if (data.sourceLieuId === data.destLieuId) return { error: "Le lieu de départ et d'arrivée doivent être différents." };
+  if (!accesLieu(user, data.sourceLieuId)) return { error: "Vous ne pouvez envoyer que depuis vos propres lieux." };
   let id = 0;
   try {
     await db.transaction(async (tx) => {
+      await verrouillerLieu(tx, data.sourceLieuId);
       const dispo = await stockDisponible(tx, data.sourceLieuId, data.lignes.map((l) => l.varianteId));
       for (const l of data.lignes) {
         if ((dispo.get(l.varianteId) ?? 0) < l.quantite) {
@@ -88,7 +91,8 @@ export async function recevoirTransfert(fd: FormData) {
   const id = Number(fd.get("id"));
   await db.transaction(async (tx) => {
     const [t] = await tx.select().from(schema.transferts).where(and(eq(schema.transferts.id, id), eq(schema.transferts.statut, "en_cours"))).for("update");
-    if (!t) return;
+    // Seul le lieu d'arrivée confirme la réception
+    if (!t || !accesLieu(user, t.destLieuId)) return;
     const lignes = await tx.select().from(schema.transfertLignes).where(eq(schema.transfertLignes.transfertId, id));
     for (const l of lignes) {
       await appliquerMouvement(tx, { varianteId: l.varianteId, lieuId: t.destLieuId, quantite: l.quantite, type: "transfert_entree", reference: t.numero, userId: user.id });
@@ -103,7 +107,7 @@ export async function annulerTransfert(fd: FormData) {
   const id = Number(fd.get("id"));
   await db.transaction(async (tx) => {
     const [t] = await tx.select().from(schema.transferts).where(and(eq(schema.transferts.id, id), eq(schema.transferts.statut, "en_cours"))).for("update");
-    if (!t) return;
+    if (!t || !accesLieu(user, t.sourceLieuId)) return;
     const lignes = await tx.select().from(schema.transfertLignes).where(eq(schema.transfertLignes.transfertId, id));
     for (const l of lignes) {
       await appliquerMouvement(tx, { varianteId: l.varianteId, lieuId: t.sourceLieuId, quantite: l.quantite, type: "transfert_entree", reference: t.numero, motif: "Annulation du transfert", userId: user.id });
@@ -130,10 +134,11 @@ export async function inventaireLot(_: FormState, fd: FormData): Promise<FormSta
   } catch (e) {
     return { error: e instanceof z.ZodError ? e.issues[0].message : "Formulaire invalide." };
   }
-  if (!voitTousLesLieux(user.role) && !user.lieuIds.includes(d.lieuId)) return { error: "Vous n'avez pas accès à ce lieu." };
+  if (!accesLieu(user, d.lieuId)) return { error: "Vous n'avez pas accès à ce lieu." };
   let ecarts = 0, unites = 0;
   const reference = `INV-${new Date().toISOString().slice(0, 10)}`;
   await db.transaction(async (tx) => {
+    await verrouillerLieu(tx, d.lieuId);
     const actuels = await stockDisponible(tx, d.lieuId, d.lignes.map((l) => l.varianteId));
     for (const l of d.lignes) {
       const delta = l.compte - (actuels.get(l.varianteId) ?? 0);

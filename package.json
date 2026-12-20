@@ -11,6 +11,9 @@
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx --env-file-if-exists=.env.local scripts/seed.ts",
     "db:vierge": "tsx --env-file-if-exists=.env.local scripts/seed.ts --vierge",
+    "db:installation": "tsx --env-file-if-exists=.env.local scripts/seed.ts --vierge --production",
+    "db:sauvegarde": "bash scripts/sauvegarde.sh",
+    "test:unit": "node --import tsx --test tests/unitaires/*.test.ts",
     "typecheck": "tsc --noEmit",
     "test:e2e": "node --env-file=.env.local tests/parcours.mjs",
     "start:prod": "node scripts/migrate.mjs && node scripts/demo-init.mjs && next start -p ${PORT:-3000}"

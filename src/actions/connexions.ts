@@ -21,6 +21,8 @@ export type RapportImport = {
   doublons?: number;
   annulees?: number;
   ignorees?: number;
+  misesDeCote?: number;
+  avertissements?: string[];
   skusInconnus?: string[];
   erreurs?: string[];
 };
@@ -90,7 +92,7 @@ export async function importerCsvCaisse(_: RapportImport | undefined, fd: FormDa
   const r = await importerLot(analyse.ventes, user.id);
   r.erreurs.unshift(...analyse.erreurs);
   await journaliserSync({
-    source: "caisse", operation: `import CSV ${fichier.name} (${lieu.nom})`, statut: r.erreurs.length || r.skusInconnus.length ? "partiel" : "ok",
+    source: "caisse", operation: `import CSV ${fichier.name} (${lieu.nom})`, statut: r.erreurs.length || r.skusInconnus.length || r.misesDeCote ? "partiel" : "ok",
     resume: resume(r), details: r, userId: user.id,
   });
   revalidatePath("/", "layout");
@@ -155,7 +157,7 @@ export async function importerReleveRevendeur(_: RapportImport | undefined, fd: 
       const totalTtc = vendues.reduce((s, l) => s + prix(l.varianteId) * l.vendus, 0);
       numero = await prochainNumero(tx, "V", "ventes");
       const [v] = await tx.insert(schema.ventes).values({
-        numero, numeroFacture: await prochainNumeroFacture(tx), echeance: new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10),
+        numero, numeroFacture: await prochainNumeroFacture(tx, depot.id), echeance: new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10),
         canal: "revendeur", lieuId: depot.id, clientId, userId: user.id, totalTtc, totalHt: htDepuisTtc(totalTtc),
         coutTotal: vendues.reduce((s, l) => s + parId.get(l.varianteId)!.coutRevient * l.vendus, 0),
         statut: "a_payer", moyenPaiement: "Virement", source: "depot", notes: `Relevé du ${debut} au ${fin} (${fichier.name})`,

@@ -66,12 +66,12 @@ export function Sidebar({ sections, user, raccourcis }: Props) {
           <div className="grid h-9 w-9 place-items-center rounded-full bg-or/25 font-display text-lg text-or-clair">
             {user.nom.charAt(0)}
           </div>
-          <div className="min-w-0 flex-1">
+          <Link href="/mon-compte" onClick={() => setOuvert(false)} className="min-w-0 flex-1 rounded-lg hover:bg-white/5" title="Mon compte : mot de passe, déconnexion des appareils">
             <p className="truncate text-sm text-ivoire">{user.nom}</p>
-            <p className="truncate text-xs text-gris">{user.roleLabel}</p>
-          </div>
+            <p className="truncate text-xs text-gris-clair">{user.roleLabel} · mon compte</p>
+          </Link>
           <form action={logout}>
-            <button type="submit" className="rounded-lg p-2 text-gris hover:bg-white/10 hover:text-ivoire" title="Se déconnecter" aria-label="Se déconnecter">
+            <button type="submit" className="rounded-lg p-2.5 text-gris-clair hover:bg-white/10 hover:text-ivoire" title="Se déconnecter" aria-label="Se déconnecter">
               <LogOut size={16} />
             </button>
           </form>

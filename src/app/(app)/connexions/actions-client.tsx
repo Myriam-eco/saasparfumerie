@@ -14,12 +14,23 @@ function Rapport({ r }: { r?: RapportImport }) {
       {r.creees != null && (
         <p className="text-gris">
           <strong className="text-encre">{r.creees}</strong> vente(s) créée(s) · {r.doublons} déjà connue(s) · {r.annulees} annulée(s) · {r.ignorees} ignorée(s)
+          {!!r.misesDeCote && <> · <strong className="text-ambre">{r.misesDeCote} ticket(s) mis de côté</strong></>}
         </p>
       )}
-      {!!r.skusInconnus?.length && <p className="text-ambre">SKU inconnus du catalogue (lignes ignorées) : {r.skusInconnus.join(", ")}</p>}
+      {!!r.misesDeCote && (
+        <p className="rounded-xl bg-ambre-pale px-3 py-2 text-ambre">
+          Les tickets mis de côté contiennent un article inconnu du catalogue : rien n&apos;a été enregistré pour eux.
+          Ajoutez le SKU manquant au catalogue (ou corrigez-le dans la caisse), puis réimportez le même fichier : les tickets déjà importés ne seront pas dupliqués.
+        </p>
+      )}
+      {!!r.skusInconnus?.length && <p className="text-ambre">SKU inconnus du catalogue : {r.skusInconnus.join(", ")}</p>}
+      {!!r.avertissements?.length && (
+        <ul className="list-inside list-disc text-ambre">{r.avertissements.slice(0, 8).map((e) => <li key={e}>{e}</li>)}</ul>
+      )}
       {!!r.erreurs?.length && (
         <ul className="list-inside list-disc text-rouge">{r.erreurs.slice(0, 8).map((e) => <li key={e}>{e}</li>)}</ul>
       )}
+      {(r.erreurs?.length ?? 0) > 8 && <p className="text-rouge">… et {r.erreurs!.length - 8} autre(s) : le détail complet est dans le journal des synchronisations ci-dessous.</p>}
     </div>
   );
 }

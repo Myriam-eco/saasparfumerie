@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { Plus } from "lucide-react";
 import { db } from "@/db";
 import { requirePermission } from "@/lib/guard";
+import { voitTousLesLieux } from "@/lib/permissions";
 import { dateCourte, num } from "@/lib/format";
 import { Carte, PageHeader, Pastille, Vide } from "@/components/ui";
 
@@ -11,11 +12,15 @@ export const metadata: Metadata = { title: "Transferts" };
 const STATUT_TRANSFERT = { en_cours: ["En route", "ambre"], recu: ["Reçu", "vert"], annule: ["Annulé", "rouge"] } as const;
 
 export default async function TransfertsPage() {
-  await requirePermission("transferts");
+  const user = await requirePermission("transferts");
+  // Un responsable ne voit que les transferts qui partent de ses lieux ou y arrivent
+  const lieux = voitTousLesLieux(user.role) ? null : user.lieuIds.length ? user.lieuIds : [0];
   const rows = await db.execute<{ id: number; numero: string; date: string; statut: keyof typeof STATUT_TRANSFERT; source: string; dest: string; unites: string; notes: string | null }>(sql`
     select t.id, t.numero, t.date, t.statut, s.nom source, d.nom dest, t.notes,
       (select coalesce(sum(quantite),0) from transfert_lignes l where l.transfert_id = t.id) unites
     from transferts t join lieux s on s.id = t.source_lieu_id join lieux d on d.id = t.dest_lieu_id
+    where ${lieux === null} or t.source_lieu_id in ${lieux === null ? sql`(0)` : sql`(${sql.join(lieux.map((l) => sql`${l}`), sql`, `)})`}
+      or t.dest_lieu_id in ${lieux === null ? sql`(0)` : sql`(${sql.join(lieux.map((l) => sql`${l}`), sql`, `)})`}
     order by (t.statut = 'en_cours') desc, t.date desc limit 100`);
   return (
     <>

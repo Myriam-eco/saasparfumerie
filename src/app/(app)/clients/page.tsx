@@ -61,7 +61,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/clients"
                 {rows.map((c) => (
                   <tr key={c.id}>
                     <td>
-                      <p className="flex flex-wrap items-center gap-2">{c.nom}{c.est_revendeur && <Pastille ton="or">Revendeur</Pastille>}{c.consentement_marketing && !c.est_revendeur && <Pastille ton="vert">Newsletter</Pastille>}{c.segment && c.segment !== "inactif" && <Pastille ton={SEGMENTS[c.segment as keyof typeof SEGMENTS].ton}>{SEGMENTS[c.segment as keyof typeof SEGMENTS].label}</Pastille>}</p>
+                      <p className="flex flex-wrap items-center gap-2"><Link href={`/clients/${c.id}`} className="font-medium hover:text-or">{c.nom}</Link>{c.est_revendeur && <Pastille ton="or">Revendeur</Pastille>}{c.consentement_marketing && !c.est_revendeur && <Pastille ton="vert">Newsletter</Pastille>}{c.segment && c.segment !== "inactif" && <Pastille ton={SEGMENTS[c.segment as keyof typeof SEGMENTS].ton}>{SEGMENTS[c.segment as keyof typeof SEGMENTS].label}</Pastille>}</p>
                       {c.email && <p className="text-xs text-gris">{c.email}</p>}
                     </td>
                     <td className="hidden text-gris md:table-cell">{c.ville ?? "–"}</td>

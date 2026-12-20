@@ -120,13 +120,30 @@ export async function stockDisponible(tx: Tx, lieuId: number, varianteIds: numbe
   return new Map(rows.map((r) => [r.varianteId, r.quantite]));
 }
 
+/**
+ * Verrou de stock d'un lieu, tenu jusqu'à la fin de la transaction : deux ventes, transferts ou inventaires
+ * simultanés sur le même lieu passent l'un après l'autre, donc le contrôle « stock suffisant » ne peut pas
+ * être contourné par deux clics au même instant sur la dernière pièce.
+ */
+export async function verrouillerLieu(tx: Tx, lieuId: number) {
+  await tx.execute(sql`select pg_advisory_xact_lock(1, ${lieuId}::int)`);
+}
+
+/**
+ * Prochain numéro d'une série (PREFIXE-AAAA-00001), sans doublon ni trou même en cas d'enregistrements simultanés :
+ * verrou par série, puis plus grand numéro existant + 1.
+ */
+export async function prochainNumeroSerie(tx: Tx, prefixe: string, table: string, colonne: string) {
+  const annee = new Date().getFullYear();
+  const motif = `${prefixe}-${annee}-`;
+  await tx.execute(sql`select pg_advisory_xact_lock(2, hashtext(${motif}))`);
+  const res = await tx.execute<{ n: number | null }>(
+    sql`select max(substring(${sql.identifier(colonne)} from ${`^${motif}([0-9]+)$`})::int) as n from ${sql.identifier(table)} where ${sql.identifier(colonne)} like ${`${motif}%`}`,
+  );
+  return `${motif}${String(Number(res[0]?.n ?? 0) + 1).padStart(5, "0")}`;
+}
+
 /** Prochain numéro de pièce : PREFIXE-AAAA-00001 */
 export async function prochainNumero(tx: Tx, prefixe: "V" | "CA" | "TR", table: "ventes" | "commandes_achat" | "transferts") {
-  const annee = new Date().getFullYear();
-  const motif = `${prefixe}-${annee}-%`;
-  const res = await tx.execute<{ n: number }>(
-    sql`select count(*)::int as n from ${sql.identifier(table)} where numero like ${motif}`,
-  );
-  const n = Number(res[0]?.n ?? 0) + 1;
-  return `${prefixe}-${annee}-${String(n).padStart(5, "0")}`;
+  return prochainNumeroSerie(tx, prefixe, table, "numero");
 }

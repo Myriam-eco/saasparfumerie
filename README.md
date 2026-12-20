@@ -4,6 +4,8 @@ Logiciel de gestion interne de la [Maison Gamalion](https://maisongamalion.fr/) 
 
 Cahier des charges : [Claude Doc](https://claude.ai/artifact/46TCVegH8EdY9je5bKXxMz).
 
+**Documentation de livraison** : [installation](docs/INSTALLATION.md) · [exploitation, sauvegardes, sécurité](docs/EXPLOITATION.md) · [guide utilisateur](docs/GUIDE-UTILISATEUR.md) · [état avant livraison](docs/ETAT-LIVRAISON.md).
+
 ## Ce que fait le lot 1
 
 | Module | Contenu |
@@ -84,7 +86,7 @@ Depuis le 1er septembre 2026, tout logiciel qui encaisse des particuliers doit �
 
 **Démonstration complète** : `npm run db:seed` remplit la base avec le catalogue réel du site (prix de décembre 2026) et des données **simulées** : ventes depuis février 2025, stocks, clients, fournisseurs et coûts de revient. Les noms suivis de « (exemple) » sont fictifs.
 
-Comptes de démonstration (mot de passe `Gamalion2026!`, à changer avant toute mise en service) :
+Comptes de démonstration (mot de passe `Gamalion2026!`), créés **uniquement** par `npm run db:seed`, `npm run db:vierge` ou la démo (`DEMO=1`). Une installation réelle (`npm run db:installation`, ou premier démarrage sans `DEMO`) ne crée qu'un compte dirigeant au mot de passe provisoire aléatoire :
 
 | E-mail | Rôle |
 | --- | --- |
@@ -106,10 +108,11 @@ npm run db:seed                   # données de démonstration
 npm run dev                       # http://localhost:3000
 ```
 
-Tests de bout en bout (base fraîchement remplie, application lancée, Chrome installé) :
+Tests de bout en bout (base fraîchement remplie, application construite et lancée, Chrome ou Chromium installé) :
 
 ```bash
-npm run db:seed && BASE_URL=http://localhost:3000 npm run test:e2e
+npm run db:seed && BASE_URL=http://localhost:3000 CHROME_PATH=/chemin/chrome npm run test:e2e   # 98 contrôles
+npm run test:unit                                                                               # sans base
 ```
 
 ## Stack
