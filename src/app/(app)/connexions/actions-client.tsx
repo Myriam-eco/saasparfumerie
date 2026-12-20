@@ -60,3 +60,34 @@ export function ImportCsv({ action, lieux }: {
     </form>
   );
 }
+
+export function ImportReleve({ action, revendeurs, debut, fin }: {
+  action: (s: RapportImport | undefined, fd: FormData) => Promise<RapportImport>;
+  revendeurs: { id: number; nom: string; depot: boolean }[];
+  debut: string;
+  fin: string;
+}) {
+  const [state, formAction, pending] = useActionState(action, undefined);
+  return (
+    <form action={formAction} className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="sm:col-span-2">
+          <label className="etiquette" htmlFor="clientIdReleve">Revendeur</label>
+          <select id="clientIdReleve" name="clientId" required className="champ">
+            <option value="">Choisir…</option>
+            {revendeurs.map((r) => <option key={r.id} value={r.id}>{r.nom}{r.depot ? " (dépôt-vente)" : ""}</option>)}
+          </select>
+        </div>
+        <div><label className="etiquette" htmlFor="periodeDebut">Ventes du</label><input id="periodeDebut" name="periodeDebut" type="date" defaultValue={debut} required className="champ" /></div>
+        <div><label className="etiquette" htmlFor="periodeFin">au</label><input id="periodeFin" name="periodeFin" type="date" defaultValue={fin} required className="champ" /></div>
+        <div className="sm:col-span-2">
+          <label className="etiquette" htmlFor="fichierReleve">Fichier du revendeur (CSV ou Excel .xlsx)</label>
+          <input id="fichierReleve" name="fichier" type="file" accept=".csv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required className="champ file:mr-3 file:rounded-full file:border-0 file:bg-ivoire-2 file:px-3 file:py-1 file:text-sm" />
+        </div>
+      </div>
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="facturer" defaultChecked /> Pour un dépôt-vente : facturer les articles vendus et les sortir du stock du dépôt</label>
+      <button className="btn-primaire" disabled={pending}><Upload size={16} /> {pending ? "Import en cours…" : "Importer le relevé"}</button>
+      <Rapport r={state} />
+    </form>
+  );
+}

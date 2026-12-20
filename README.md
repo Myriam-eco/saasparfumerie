@@ -29,6 +29,19 @@ Cahier des charges : [Claude Doc](https://claude.ai/artifact/46TCVegH8EdY9je5bKX
 | Finance | CA et TVA collectée par société, marge, créances et dettes, CA par mois et canal, exports CSV des ventes et des achats, FEC par société |
 | Fidélité | Segments clients (fidèles, nouveaux, à relancer, occasionnels), export des e-mails des clients ayant consenti |
 
+## Pilotage, hôtels et développement commercial
+
+| Module | Contenu |
+| --- | --- |
+| Pilotage des références | Pour chaque référence : ventes, CA, marge, stock propre et stock en dépôt, commandes fournisseurs en cours, ventes déclarées par les revendeurs, couverture en jours et quantité à commander (couverture visée réglable par référence). Filtres par période, gamme, zone, point de vente, provenance (fabriqué, revendu, reçu en dépôt) et statut (rupture, à réapprovisionner, surstock, sans vente). Synthèses par point de vente, zone, gamme et canal ; rotation du stock ; export CSV |
+| Synthèse du mois | Le mois en une page : CA et marge par canal comparés au mois précédent et à N-1, meilleures ventes, besoins de réapprovisionnement, devis, partenaires, salons. Envoi automatique par e-mail aux dirigeants le 1er du mois (`/api/cron/synthese`) |
+| Alertes | Calculées en continu et affichées sur le tableau de bord selon le rôle : ruptures, réassorts à livrer, devis expirés, factures échues, fournisseurs à relancer, composants sous le seuil, actions commerciales en retard, salons à confirmer, synchronisations en erreur, clôture oubliée |
+| Fiabilité des données | Contrôle par référence (EAN, coût de revient, prix revendeur, liaison Shopify, stock négatif, stock rapproché de l'historique des mouvements, dernier inventaire) avec un score, d'abord sur les références en suivi rapproché puis sur tout le catalogue ; rapprochements généraux ; règles de mise à jour (qui met à jour quoi, à quelle fréquence, et date de la dernière mise à jour) |
+| Hôtels et devis | Devis PDF envoyés par e-mail, relance programmée, transformation en commande facturée avec sortie de stock ; réassorts récurrents (recharges de diffuseurs) générés en un clic ; suivi par hôtel |
+| Partenaires | Hôtels, revendeurs et entreprises en tableau de suivi (prospect, contacté, qualifié, négociation, signé, client actif, perdu), origine du contact, journal des échanges et prochaine action, commandes, devis et ventes déclarées |
+| Relevés des revendeurs | Import CSV ou Excel (.xlsx) des ventes et du stock restant des revendeurs sans connexion directe ; pour un dépôt-vente, facturation et sortie du stock du dépôt, avec signalement des écarts de stock |
+| Salons et événements | Calendrier, budget et coût réel, contacts pris sur place (ils rejoignent les clients ou le suivi des partenaires), conversion, coût par client acquis, ventes sur place et commandes des contacts ensuite |
+
 ### Configuration des connexions (variables d'environnement)
 
 | Variable | Rôle |
@@ -37,7 +50,7 @@ Cahier des charges : [Claude Doc](https://claude.ai/artifact/46TCVegH8EdY9je5bKX
 | `SHOPIFY_WEBHOOK_SECRET` | Secret de signature des webhooks de commandes, à déclarer vers `/api/webhooks/shopify` |
 | `SMTP_URL`, `MAIL_FROM`, `MAIL_REPLY_TO` | Envoi des bons de commande, relances et factures (ex. `smtps://utilisateur:motdepasse@smtp.exemple.fr:465`). Sans SMTP, l'envoi est simulé et tracé (démo) |
 | `APP_URL` | Adresse publique de l'application, pour les liens envoyés aux fournisseurs |
-| `CRON_SECRET` | Active les relances automatiques : appeler chaque jour `GET /api/cron/relances` avec `Authorization: Bearer <CRON_SECRET>` |
+| `CRON_SECRET` | Active les tâches automatiques, appelées avec `Authorization: Bearer <CRON_SECRET>` : relances fournisseurs chaque jour (`GET /api/cron/relances`) et synthèse du mois aux dirigeants le 1er du mois (`GET /api/cron/synthese`) |
 
 Règles métier intégrées : 2 échantillons de 2 ml sortent du stock à chaque parfum vendu ; un coffret à composer consomme ses flacons ; une remise de plus de 10 % par un conseiller est refusée ; chaque annulation, ajustement ou changement de prix est journalisé.
 
@@ -46,10 +59,10 @@ Règles métier intégrées : 2 échantillons de 2 ml sortent du stock à chaque
 | Rôle | Accès |
 | --- | --- |
 | Dirigeant | Tout, toutes sociétés et tous lieux |
-| Responsable de boutique | Ventes, stocks, transferts, clients de ses lieux ; pas de marges |
+| Responsable de boutique | Ventes, stocks, transferts, clients de ses lieux, devis hôtels, partenaires et salons ; pas de marges |
 | Conseiller de vente | Ventes et stock de sa boutique ; pas de prix d'achat ni de marges |
-| Logistique et achats | Catalogue, stocks, transferts, achats, fournisseurs |
-| Comptable | Lecture du CA, des marges, des ventes et des achats |
+| Logistique et achats | Catalogue, stocks, transferts, achats, fournisseurs, pilotage des références |
+| Comptable | Lecture du CA, des marges, des ventes, des achats et du pilotage |
 
 ### Caisse : pourquoi le logiciel n'encaisse pas
 
@@ -106,5 +119,5 @@ tests/             parcours de bout en bout
 
 ## Feuille de route
 
-- **Fait** : lot 1 (socle), lot 2 (Shopify, caisse, clôture), lot 3 (production et lots, fournisseurs sans papier, dépôt-vente, factures, finance, fidélité).
+- **Fait** : lot 1 (socle), lot 2 (Shopify, caisse, clôture), lot 3 (production et lots, fournisseurs sans papier, dépôt-vente, factures, finance, fidélité), pilotage des références, hôtels et devis, partenaires, relevés des revendeurs, salons, alertes et synthèse mensuelle.
 - **Ensuite** : branchement sur une plateforme agréée de facturation électronique (réception obligatoire depuis septembre 2026, émission en septembre 2027 pour les PME), connecteur direct avec la caisse choisie si elle propose une API, application mobile d'inventaire par code-barres.

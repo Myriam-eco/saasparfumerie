@@ -9,8 +9,8 @@ import { shopifyConfig, shopifyConfigure } from "@/lib/shopify";
 import { lireReglage } from "@/lib/reglages";
 import { dateHeure, num } from "@/lib/format";
 import { Carte, PageHeader, Pastille, Vide } from "@/components/ui";
-import { envoyerStockShopify, importerCsvCaisse, importerShopify, lierCatalogueShopify } from "@/actions/connexions";
-import { BoutonAction, ImportCsv } from "./actions-client";
+import { envoyerStockShopify, importerCsvCaisse, importerReleveRevendeur, importerShopify, lierCatalogueShopify } from "@/actions/connexions";
+import { BoutonAction, ImportCsv, ImportReleve } from "./actions-client";
 
 export const metadata: Metadata = { title: "Shopify et caisse" };
 
@@ -28,21 +28,28 @@ export default async function ConnexionsPage() {
   const cfg = shopifyConfig();
   const h = await headers();
   const origine = `${h.get("x-forwarded-proto") ?? "https"}://${h.get("host")}`;
-  const [lieux, derniere, [liaison], journal] = await Promise.all([
+  const [lieux, derniere, [liaison], journal, revendeurs] = await Promise.all([
     lieuxActifs(),
     lireReglage<string | null>("shopify.derniere_sync", null),
     db.execute<{ liees: number; total: number }>(sql`select count(shopify_variant_id)::int liees, count(*)::int total from variantes where actif`),
     db.execute<{ id: number; date: string; source: string; operation: string; statut: keyof typeof TON; resume: string; auteur: string | null }>(sql`
       select s.id, s.date, s.source, s.operation, s.statut, s.resume, u.nom auteur from synchronisations s left join users u on u.id = s.user_id
       order by s.date desc limit 30`),
+    db.execute<{ id: number; nom: string; depot: boolean }>(sql`
+      select c.id, c.nom, exists (select 1 from lieux l where l.client_id = c.id and l.type = 'depot_revendeur') depot
+      from clients c where c.type = 'revendeur' order by c.nom`),
   ]);
+  const maintenant = new Date();
+  const debutMois = new Date(maintenant.getFullYear(), maintenant.getMonth() - 1, 1);
+  const finMois = new Date(maintenant.getFullYear(), maintenant.getMonth(), 0);
+  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const eshop = lieux.find((l) => l.type === "eshop");
   const pointsDeVente = lieux.filter((l) => l.type === "boutique" || l.type === "salon");
   return (
     <>
       <PageHeader
         surtitre="Maison"
-        titre="Shopify et caisse"
+        titre="Shopify, caisse et revendeurs"
         description="Les ventes de l'e-shop arrivent toutes seules depuis Shopify. Celles de la boutique viennent de la caisse certifiée NF525 (obligatoire depuis le 1er septembre 2026) : le logiciel ne fait pas office de caisse, il importe ses tickets."
       />
       <div className="grid gap-6 xl:grid-cols-2">
@@ -75,6 +82,16 @@ export default async function ConnexionsPage() {
           <ImportCsv action={importerCsvCaisse} lieux={pointsDeVente.map((l) => ({ id: l.id, nom: l.nom }))} />
         </Carte>
       </div>
+      <Carte titre="Relevés des revendeurs" className="mt-6 scroll-mt-6" action={<a href="/api/modele-releve" className="btn-discret text-sm"><Download size={16} /> Modèle à envoyer</a>}>
+        <div id="revendeurs" className="grid gap-6 lg:grid-cols-2">
+          <p className="text-sm text-gris">
+            Pour les revendeurs sans connexion directe : chaque mois, ils renvoient le modèle (ou leur propre export) avec ce qu&apos;ils ont vendu et leur stock restant, en CSV ou en Excel.
+            Les colonnes sont reconnues par leur nom (sku ou ean, vendus, stock restant). Les ventes déclarées alimentent le pilotage des références ; pour un dépôt-vente, l&apos;import peut aussi
+            facturer et signale tout écart entre le stock déclaré et le stock attendu. Réimporter la même période remplace les chiffres précédents.
+          </p>
+          <ImportReleve action={importerReleveRevendeur} revendeurs={revendeurs} debut={iso(debutMois)} fin={iso(finMois)} />
+        </div>
+      </Carte>
       <Carte titre="Journal des synchronisations" padding={false} className="mt-6">
         {journal.length === 0 ? <Vide titre="Aucune synchronisation" texte="Les imports, webhooks et envois de stock apparaîtront ici." /> : (
           <div className="overflow-x-auto">

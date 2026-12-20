@@ -1,13 +1,18 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requirePermission } from "@/lib/guard";
 import { commandesDepuis, envoyerStock, lierCatalogue } from "@/lib/shopify";
 import { importerVente, type ResultatImport, type VenteExterne } from "@/lib/ventes";
 import { analyserCsvCaisse } from "@/lib/csv-caisse";
 import { ecrireReglage, journaliserSync, lireReglage } from "@/lib/reglages";
+import { lireTableau } from "@/lib/tableur";
+import { analyserReleve } from "@/lib/sellout";
+import { prochainNumero, sortieVente, stockDisponible } from "@/lib/stock";
+import { prochainNumeroFacture } from "@/lib/ventes";
+import { htDepuisTtc } from "@/lib/format";
 
 export type RapportImport = {
   error?: string;
@@ -122,4 +127,78 @@ export async function importerCsvCaisse(_: RapportImport | undefined, fd: FormDa
   });
   revalidatePath("/", "layout");
   return { ...r, ok: `${analyse.lignes} ligne(s) lue(s), ${analyse.ventes.length} ticket(s).` };
+}
+
+/**
+ * Relevé d'un revendeur sans connexion directe (CSV ou Excel) : ventes de la période et stock restant.
+ * Enregistre les ventes déclarées ; si la marchandise est en dépôt chez lui, peut aussi facturer
+ * ce qui a été vendu (sortie du stock du dépôt) et signale les écarts de stock.
+ */
+export async function importerReleveRevendeur(_: RapportImport | undefined, fd: FormData): Promise<RapportImport> {
+  const user = await requirePermission("integrations");
+  const clientId = Number(fd.get("clientId"));
+  const debut = String(fd.get("periodeDebut") ?? "");
+  const fin = String(fd.get("periodeFin") ?? "");
+  const fichier = fd.get("fichier");
+  if (!clientId) return { error: "Choisissez le revendeur." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(debut) || !/^\d{4}-\d{2}-\d{2}$/.test(fin) || fin < debut) return { error: "Période invalide." };
+  if (!(fichier instanceof File) || fichier.size === 0) return { error: "Choisissez le fichier du revendeur." };
+  if (fichier.size > 5 * 1024 * 1024) return { error: "Fichier trop volumineux (5 Mo maximum)." };
+  const [client] = await db.select().from(schema.clients).where(eq(schema.clients.id, clientId));
+  if (!client) return { error: "Revendeur introuvable." };
+  let tableau: string[][];
+  try {
+    tableau = lireTableau(Buffer.from(await fichier.arrayBuffer()), fichier.name);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Fichier illisible." };
+  }
+  const catalogue = await db.select({ id: schema.variantes.id, sku: schema.variantes.sku, ean: schema.variantes.ean }).from(schema.variantes);
+  const a = analyserReleve(tableau, catalogue);
+  if (!a.lignes.length) return { error: a.erreurs[0] ?? "Aucun article reconnu dans ce fichier.", skusInconnus: a.inconnus, erreurs: a.erreurs };
+
+  const [depot] = await db.select().from(schema.lieux).where(and(eq(schema.lieux.clientId, clientId), eq(schema.lieux.type, "depot_revendeur")));
+  const facturer = Boolean(depot) && fd.get("facturer") === "on";
+  const infos: string[] = [...a.erreurs];
+  let numero: string | null = null;
+  try {
+    await db.transaction(async (tx) => {
+      for (const l of a.lignes) {
+        await tx.insert(schema.selloutRevendeurs).values({ clientId, varianteId: l.varianteId, periodeDebut: debut, periodeFin: fin, quantiteVendue: l.vendus, stockRestant: l.stock })
+          .onConflictDoUpdate({ target: [schema.selloutRevendeurs.clientId, schema.selloutRevendeurs.varianteId, schema.selloutRevendeurs.periodeDebut, schema.selloutRevendeurs.periodeFin], set: { quantiteVendue: l.vendus, stockRestant: l.stock, importeLe: new Date() } });
+      }
+      if (!depot) return;
+      const ids = a.lignes.map((l) => l.varianteId);
+      const dispo = await stockDisponible(tx, depot.id, ids);
+      const vendues = a.lignes.filter((l) => l.vendus > 0);
+      for (const l of a.lignes) {
+        const theorique = (dispo.get(l.varianteId) ?? 0) - (facturer ? l.vendus : 0);
+        if (l.stock != null && l.stock !== theorique) infos.push(`${l.sku} : le revendeur déclare ${l.stock} en stock, le logiciel en attend ${theorique}.`);
+      }
+      if (!facturer || !vendues.length) return;
+      const variantes = await tx.select().from(schema.variantes).where(inArray(schema.variantes.id, ids));
+      const parId = new Map(variantes.map((v) => [v.id, v]));
+      for (const l of vendues) {
+        if ((dispo.get(l.varianteId) ?? 0) < l.vendus) throw new Error(`Le dépôt n'a que ${dispo.get(l.varianteId) ?? 0} ${l.sku} en stock : vérifiez le relevé ou faites un inventaire du dépôt.`);
+        if (!parId.get(l.varianteId)?.prixRevendeurHt) throw new Error(`Pas de prix revendeur pour ${l.sku} (fiche catalogue).`);
+      }
+      const prix = (vid: number) => Math.round(parId.get(vid)!.prixRevendeurHt! * 1.2);
+      const totalTtc = vendues.reduce((s, l) => s + prix(l.varianteId) * l.vendus, 0);
+      numero = await prochainNumero(tx, "V", "ventes");
+      const [v] = await tx.insert(schema.ventes).values({
+        numero, numeroFacture: await prochainNumeroFacture(tx), echeance: new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10),
+        canal: "revendeur", lieuId: depot.id, clientId, userId: user.id, totalTtc, totalHt: htDepuisTtc(totalTtc),
+        coutTotal: vendues.reduce((s, l) => s + parId.get(l.varianteId)!.coutRevient * l.vendus, 0),
+        statut: "a_payer", moyenPaiement: "Virement", source: "depot", notes: `Relevé du ${debut} au ${fin} (${fichier.name})`,
+      }).returning();
+      await tx.insert(schema.venteLignes).values(vendues.map((l) => ({ venteId: v.id, varianteId: l.varianteId, quantite: l.vendus, prixUnitaireTtc: prix(l.varianteId), coutUnitaire: parId.get(l.varianteId)!.coutRevient })));
+      for (const l of vendues) await sortieVente(tx, { varianteId: l.varianteId, quantite: l.vendus, lieuId: depot.id, reference: numero, userId: user.id, echantillons: false });
+    });
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Erreur lors de l'import.", skusInconnus: a.inconnus };
+  }
+  const total = a.lignes.reduce((s, l) => s + l.vendus, 0);
+  const ok = `${a.lignes.length} référence(s), ${total} article(s) vendu(s) chez ${client.nom}${numero ? `, facturés (vente ${numero})` : ""}.`;
+  await journaliserSync({ source: "revendeur", operation: `relevé ${client.nom} (${fichier.name})`, statut: a.inconnus.length || infos.length ? "partiel" : "ok", resume: ok, details: { inconnus: a.inconnus, infos }, userId: user.id });
+  revalidatePath("/", "layout");
+  return { ok, skusInconnus: a.inconnus, erreurs: infos };
 }

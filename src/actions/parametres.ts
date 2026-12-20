@@ -15,6 +15,8 @@ const Lieu = z.object({
   societeId: z.coerce.number().int().positive().nullable(),
   adresse: z.string().trim().max(200).transform((v) => v || null),
   ville: z.string().trim().max(80).transform((v) => v || null),
+  zone: z.string().trim().max(60).transform((v) => v || null),
+  pays: z.string().trim().max(60).transform((v) => v || null),
   clientId: z.coerce.number().int().positive().nullable(),
   shopifyLocationId: z.string().trim().max(80).transform((v) => v || null),
 });
@@ -23,7 +25,7 @@ export async function enregistrerLieu(_: FormState, fd: FormData): Promise<FormS
   const user = await requirePermission("parametres");
   const id = Number(fd.get("id")) || null;
   const p = Lieu.safeParse({ nom: fd.get("nom"), type: fd.get("type"), societeId: fd.get("societeId") || null, adresse: fd.get("adresse") ?? "", ville: fd.get("ville") ?? "",
-    clientId: fd.get("clientId") || null, shopifyLocationId: fd.get("shopifyLocationId") ?? "" });
+    zone: fd.get("zone") ?? "", pays: fd.get("pays") ?? "", clientId: fd.get("clientId") || null, shopifyLocationId: fd.get("shopifyLocationId") ?? "" });
   if (!p.success) return { error: p.error.issues[0].message };
   if (id) await db.update(schema.lieux).set({ ...p.data, actif: fd.get("actif") === "on" }).where(eq(schema.lieux.id, id));
   else await db.insert(schema.lieux).values(p.data);

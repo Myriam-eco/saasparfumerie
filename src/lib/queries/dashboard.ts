@@ -64,6 +64,7 @@ export async function caMensuel(ids: number[]) {
     boutique: v.boutique ?? 0,
     eshop: v.eshop ?? 0,
     revendeur: v.revendeur ?? 0,
+    hotel: v.hotel ?? 0,
     salon: v.salon ?? 0,
   }));
 }

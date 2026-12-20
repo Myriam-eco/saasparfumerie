@@ -114,7 +114,7 @@ export function FormulaireVente(props: {
         <div>
           <label className="etiquette">Canal</label>
           <div className="grid grid-cols-2 gap-2">
-            {(Object.keys(CANAL_LABELS) as (keyof typeof CANAL_LABELS)[]).filter((c) => c !== "eshop").map((c) => (
+            {(Object.keys(CANAL_LABELS) as (keyof typeof CANAL_LABELS)[]).filter((c) => c !== "eshop" && c !== "hotel").map((c) => (
               <button type="button" key={c} onClick={() => changerCanal(c)} className={`rounded-xl border px-3 py-2 text-sm ${canal === c ? "border-encre bg-encre text-ivoire" : "border-sable bg-white"}`}>
                 {CANAL_LABELS[c]}
               </button>

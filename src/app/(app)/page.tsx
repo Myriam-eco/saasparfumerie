@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { requireUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { filtreLieux } from "@/lib/queries/lieux";
+import { alertes as alertesAuto } from "@/lib/alertes";
 import { kpis, caMensuel, caParLieu, topProduits, alertesStock, dernieresVentes, enAttente } from "@/lib/queries/dashboard";
 import { eur, eur0, num, percent, dateHeure, CANAL_LABELS } from "@/lib/format";
 import { Carte, PageHeader, Pastille, Message } from "@/components/ui";
@@ -17,8 +18,8 @@ export default async function TableauDeBord({ searchParams }: PageProps<"/">) {
   const { visibles, ids, choisi } = await filtreLieux(user, sp.lieu as string | undefined);
   const marges = can(user.role, "voir_marges");
 
-  const [k, mensuel, parLieu, top, alertes, dernieres, attente] = await Promise.all([
-    kpis(ids), caMensuel(ids), caParLieu(ids), topProduits(ids), alertesStock(ids), dernieresVentes(ids), enAttente(),
+  const [k, mensuel, parLieu, top, alertes, dernieres, attente, auto] = await Promise.all([
+    kpis(ids), caMensuel(ids), caParLieu(ids), topProduits(ids), alertesStock(ids), dernieresVentes(ids), enAttente(), alertesAuto(user.role),
   ]);
   const margeMois = k.mois.ht ? (k.mois.ht - k.mois.cout) / k.mois.ht : 0;
   const panier = k.mois.nb ? k.mois.ca / k.mois.nb : 0;
@@ -46,6 +47,21 @@ export default async function TableauDeBord({ searchParams }: PageProps<"/">) {
           <Stat label="Panier moyen du mois" valeur={eur0(panier)} detail="TTC" evol={evol(panier, panierN1)} compare="vs N-1" />
         )}
       </div>
+
+      {auto.length > 0 && (
+        <Carte titre="À traiter" className="mt-6" padding={false} action={can(user.role, "pilotage") ? <Link href="/pilotage/synthese" className="text-xs text-or hover:underline">Synthèse du mois</Link> : undefined}>
+          <ul className="grid divide-ivoire-2 sm:grid-cols-2 xl:grid-cols-3">
+            {auto.map((a) => (
+              <li key={a.titre} className="border-b border-ivoire-2">
+                <Link href={a.href} className="flex items-start gap-3 px-5 py-3 text-sm hover:bg-ivoire/60">
+                  <span className={`mt-1.5 size-2 shrink-0 rounded-full ${a.niveau === "critique" ? "bg-rouge" : a.niveau === "attention" ? "bg-ambre" : "bg-or"}`} />
+                  <span>{a.titre}{a.detail && <span className="block text-xs text-gris">{a.detail}</span>}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Carte>
+      )}
 
       <div className="mt-6 grid gap-6 xl:grid-cols-3">
         <Carte titre="Chiffre d'affaires par mois" className="xl:col-span-2" action={<span className="text-xs text-gris">TTC · 13 mois</span>}>

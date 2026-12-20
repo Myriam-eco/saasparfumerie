@@ -6,12 +6,15 @@ import {
 export const roleEnum = pgEnum("role", ["dirigeant", "responsable", "conseiller", "logistique", "comptable"]);
 export const lieuTypeEnum = pgEnum("lieu_type", ["boutique", "atelier", "reserve", "eshop", "depot_revendeur", "salon"]);
 export const produitTypeEnum = pgEnum("produit_type", ["parfum", "coffret", "maison", "voiture", "accessoire"]);
-export const canalEnum = pgEnum("canal", ["boutique", "eshop", "revendeur", "salon"]);
+export const canalEnum = pgEnum("canal", ["boutique", "eshop", "revendeur", "salon", "hotel"]);
 export const venteStatutEnum = pgEnum("vente_statut", ["payee", "a_payer", "annulee"]);
 export const mouvementTypeEnum = pgEnum("mouvement_type", [
   "vente", "retour", "achat", "transfert_sortie", "transfert_entree", "ajustement", "echantillon", "production", "inventaire",
 ]);
 export const commandeStatutEnum = pgEnum("commande_statut", ["brouillon", "envoyee", "partielle", "recue", "annulee"]);
+export const provenanceEnum = pgEnum("provenance", ["fabrication", "negoce", "depot_recu"]);
+export const typeClientEnum = pgEnum("type_client", ["particulier", "revendeur", "hotel", "entreprise"]);
+export const pipelineEnum = pgEnum("pipeline_statut", ["prospect", "contacte", "qualifie", "negociation", "signe", "actif", "perdu"]);
 export const transfertStatutEnum = pgEnum("transfert_statut", ["en_cours", "recu", "annule"]);
 
 // ---------- Organisation ----------
@@ -30,6 +33,9 @@ export const lieux = pgTable("lieux", {
   adresse: text("adresse"),
   ville: text("ville"),
   actif: boolean("actif").notNull().default(true),
+  /** Zone commerciale (Île-de-France, France, Europe, Afrique de l'Ouest, Golfe…) */
+  zone: text("zone"),
+  pays: text("pays").default("France"),
   /** Revendeur chez qui le stock est en dépôt (lieux de type depot_revendeur) */
   clientId: integer("client_id"),
   /** Emplacement Shopify correspondant (boutique en Shopify POS, ou entrepôt de l'e-shop) */
@@ -87,6 +93,12 @@ export const variantes = pgTable("variantes", {
   actif: boolean("actif").notNull().default(true),
   shopifyVariantId: text("shopify_variant_id"),
   shopifyInventoryItemId: text("shopify_inventory_item_id"),
+  /** fabrication = stock propre (fabriqué par la Maison) ; negoce = produit acheté fini et revendu ; depot_recu = produit d'un tiers confié en dépôt */
+  provenance: provenanceEnum("provenance").notNull().default("fabrication"),
+  /** Fait partie des 10 références du pilote de fiabilisation des données */
+  pilote: boolean("pilote").notNull().default(false),
+  /** Couverture de stock visée, en jours de ventes (sert au calcul du besoin de réapprovisionnement) */
+  couvertureCibleJours: integer("couverture_cible_jours").notNull().default(60),
 });
 
 // Composition d'un coffret ou d'un kit.
@@ -144,6 +156,17 @@ export const clients = pgTable("clients", {
   estRevendeur: boolean("est_revendeur").notNull().default(false),
   consentementMarketing: boolean("consentement_marketing").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  // ---------- Développement B2B (hôtels, revendeurs, partenaires) ----------
+  type: typeClientEnum("type").notNull().default("particulier"),
+  pays: text("pays"),
+  adresse: text("adresse"),
+  contact: text("contact"),
+  pipelineStatut: pipelineEnum("pipeline_statut"),
+  dateSignature: date("date_signature"),
+  /** Origine du contact : salon, site, boutique, recommandation, prospection… */
+  origine: text("origine"),
+  evenementId: integer("evenement_id"),
+  notesB2b: text("notes_b2b"),
 });
 
 export const ventes = pgTable("ventes", {
@@ -359,3 +382,85 @@ export const echangesFournisseurs = pgTable("echanges_fournisseurs", {
   statut: text("statut").notNull().default("envoye"),
   userId: integer("user_id").references(() => users.id),
 }, (t) => [index("echanges_fournisseur_idx").on(t.fournisseurId)]);
+
+// ---------- Hôtels et B2B : devis, réassorts ----------
+export const devisStatutEnum = pgEnum("devis_statut", ["brouillon", "envoye", "accepte", "refuse", "expire"]);
+
+export const devis = pgTable("devis", {
+  id: serial("id").primaryKey(),
+  numero: varchar("numero", { length: 20 }).notNull().unique(),
+  clientId: integer("client_id").notNull().references(() => clients.id),
+  date: timestamp("date", { withTimezone: true }).notNull().defaultNow(),
+  validiteJours: integer("validite_jours").notNull().default(30),
+  statut: devisStatutEnum("statut").notNull().default("brouillon"),
+  totalHt: integer("total_ht").notNull().default(0),
+  objet: text("objet"),
+  notes: text("notes"),
+  /** Vente (commande) créée à l'acceptation */
+  venteId: integer("vente_id").references(() => ventes.id),
+  userId: integer("user_id").references(() => users.id),
+});
+
+export const devisLignes = pgTable("devis_lignes", {
+  id: serial("id").primaryKey(),
+  devisId: integer("devis_id").notNull().references(() => devis.id, { onDelete: "cascade" }),
+  varianteId: integer("variante_id").references(() => variantes.id),
+  designation: text("designation").notNull(),
+  quantite: integer("quantite").notNull(),
+  prixUnitaireHt: integer("prix_unitaire_ht").notNull(),
+});
+
+/** Contrat de réassort récurrent (recharges de diffuseurs d'un hôtel, réassort revendeur). */
+export const reassorts = pgTable("reassorts", {
+  id: serial("id").primaryKey(),
+  clientId: integer("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  varianteId: integer("variante_id").notNull().references(() => variantes.id),
+  quantite: integer("quantite").notNull(),
+  prixUnitaireHt: integer("prix_unitaire_ht").notNull(),
+  frequenceJours: integer("frequence_jours").notNull().default(30),
+  prochaineDate: date("prochaine_date").notNull(),
+  actif: boolean("actif").notNull().default(true),
+});
+
+/** Ventes déclarées par un revendeur sans connexion directe (sell-out), importées par fichier. */
+export const selloutRevendeurs = pgTable("sellout_revendeurs", {
+  id: serial("id").primaryKey(),
+  clientId: integer("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  varianteId: integer("variante_id").notNull().references(() => variantes.id),
+  periodeDebut: date("periode_debut").notNull(),
+  periodeFin: date("periode_fin").notNull(),
+  quantiteVendue: integer("quantite_vendue").notNull(),
+  stockRestant: integer("stock_restant"),
+  importeLe: timestamp("importe_le", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("sellout_unique_idx").on(t.clientId, t.varianteId, t.periodeDebut, t.periodeFin)]);
+
+// ---------- Développement : salons, événements, suivi des partenaires ----------
+export const evenementStatutEnum = pgEnum("evenement_statut", ["envisage", "confirme", "termine", "annule"]);
+
+export const evenements = pgTable("evenements", {
+  id: serial("id").primaryKey(),
+  nom: text("nom").notNull(),
+  /** salon, format propriétaire, pop-up, B2B */
+  type: text("type").notNull(),
+  ville: text("ville"),
+  pays: text("pays"),
+  dateDebut: date("date_debut").notNull(),
+  dateFin: date("date_fin"),
+  statut: evenementStatutEnum("statut").notNull().default("envisage"),
+  budget: integer("budget").notNull().default(0),
+  coutReel: integer("cout_reel"),
+  objectifContacts: integer("objectif_contacts"),
+  notes: text("notes"),
+});
+
+/** Journal commercial : rendez-vous, appels, envois d'échantillons, relances auprès d'un partenaire. */
+export const activitesPartenaires = pgTable("activites_partenaires", {
+  id: serial("id").primaryKey(),
+  clientId: integer("client_id").notNull().references(() => clients.id, { onDelete: "cascade" }),
+  date: timestamp("date", { withTimezone: true }).notNull().defaultNow(),
+  type: text("type").notNull(),
+  note: text("note").notNull(),
+  prochaineAction: text("prochaine_action"),
+  dateProchaineAction: date("date_prochaine_action"),
+  userId: integer("user_id").references(() => users.id),
+});

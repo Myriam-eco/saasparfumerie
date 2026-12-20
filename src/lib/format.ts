@@ -26,7 +26,7 @@ export function parseEuros(v: FormDataEntryValue | null): number {
 export const TVA = 0.2;
 export const htDepuisTtc = (ttc: number) => Math.round(ttc / (1 + TVA));
 
-export const CANAL_LABELS = { boutique: "Boutique", eshop: "E-shop", revendeur: "Revendeurs", salon: "Salons" } as const;
+export const CANAL_LABELS = { boutique: "Boutique", eshop: "E-shop", revendeur: "Revendeurs", hotel: "Hôtels", salon: "Salons et événements" } as const;
 export const LIEU_TYPE_LABELS = {
   boutique: "Boutique",
   atelier: "Atelier",
@@ -96,3 +96,19 @@ export const TYPE_DOCUMENT: Record<string, string> = {
   autre: "Autre",
 };
 export const taille = (o: number) => (o < 1024 * 1024 ? `${Math.max(1, Math.round(o / 1024))} Ko` : `${(o / 1024 / 1024).toFixed(1).replace(".", ",")} Mo`);
+
+export const TYPE_CLIENT = { particulier: "Particulier", revendeur: "Revendeur", hotel: "Hôtel", entreprise: "Entreprise" } as const;
+export const PIPELINE = {
+  prospect: { label: "Prospect", ton: "neutre" },
+  contacte: { label: "Contacté", ton: "neutre" },
+  qualifie: { label: "Qualifié", ton: "or" },
+  negociation: { label: "En négociation", ton: "ambre" },
+  signe: { label: "Signé", ton: "vert" },
+  actif: { label: "Client actif", ton: "vert" },
+  perdu: { label: "Perdu", ton: "rouge" },
+} as const;
+export const ORIGINES = ["Salon ou événement", "Boutique", "Site internet", "Recommandation", "Prospection", "Réseaux sociaux", "Autre"];
+export const TYPES_ACTIVITE = ["Appel", "Rendez-vous", "E-mail", "Envoi d'échantillons", "Visite", "Devis", "Commande", "Réassort", "Note"];
+
+/** Date du jour décalée de n jours, au format AAAA-MM-JJ. */
+export const jourIso = (decalage = 0) => new Date(Date.now() + decalage * 864e5).toISOString().slice(0, 10);

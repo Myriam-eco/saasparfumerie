@@ -22,7 +22,7 @@ export default async function StocksPage({ searchParams }: PageProps<"/stocks">)
   const ids = lieux.map((l) => l.id);
   const marges = can(user.role, "voir_marges");
   const q = sp.q ? `%${sp.q}%` : null;
-  const gamme = sp.gamme ? Number(sp.gamme) : null;
+  const gamme = Number(sp.gamme) || null;
 
   const [rows, gammes, variantes] = await Promise.all([
     db.execute<{ id: number; produit: string; produit_id: number; format: string; sku: string; seuil: number; cout: number; gamme: string | null; stocks: Record<string, number> | null }>(sql`

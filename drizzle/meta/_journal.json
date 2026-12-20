@@ -15,6 +15,13 @@
       "when": 1797252747448,
       "tag": "0001_lots_2_3",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797766285626,
+      "tag": "0002_pilotage_b2b",
+      "breakpoints": true
     }
   ]
 }

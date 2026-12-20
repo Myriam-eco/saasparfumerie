@@ -32,7 +32,7 @@ const ht = (ttc: number) => Math.round(ttc / (1 + TVA));
 
 async function main() {
   console.log("Nettoyage…");
-  await db.execute(sql`truncate table documents_fournisseurs, echanges_fournisseurs, reglages, synchronisations, clotures, lots, recettes, mouvements_composants, stocks_composants, composants, journal, commande_achat_lignes, commandes_achat, fournisseurs, vente_lignes, ventes, clients,
+  await db.execute(sql`truncate table activites_partenaires, sellout_revendeurs, reassorts, devis_lignes, devis, evenements, documents_fournisseurs, echanges_fournisseurs, reglages, synchronisations, clotures, lots, recettes, mouvements_composants, stocks_composants, composants, journal, commande_achat_lignes, commandes_achat, fournisseurs, vente_lignes, ventes, clients,
     transfert_lignes, transferts, mouvements, stocks, nomenclatures, variantes, produits, gammes, user_lieux, users, lieux, societes restart identity cascade`);
 
   // ---------- Sociétés et lieux ----------
@@ -42,10 +42,10 @@ async function main() {
   ]).returning();
 
   const lieuxRows = await db.insert(schema.lieux).values([
-    { nom: "Boutique Montreuil", type: "boutique", societeId: paris.id, adresse: "23 rue du Capitaine Dreyfus", ville: "Montreuil" },
-    { nom: "Atelier et réserve", type: "atelier", societeId: parfums.id, adresse: "13 rue Léopold Survage", ville: "Créteil" },
-    { nom: "E-shop", type: "eshop", societeId: parfums.id, ville: "En ligne" },
-    { nom: "Dépôt revendeur (exemple)", type: "depot_revendeur", societeId: parfums.id, ville: "Paris" },
+    { nom: "Boutique Montreuil", type: "boutique", societeId: paris.id, adresse: "23 rue du Capitaine Dreyfus", ville: "Montreuil", zone: "Île-de-France" },
+    { nom: "Atelier et réserve", type: "atelier", societeId: parfums.id, adresse: "13 rue Léopold Survage", ville: "Créteil", zone: "Île-de-France" },
+    { nom: "E-shop", type: "eshop", societeId: parfums.id, ville: "En ligne", zone: "France entière (en ligne)" },
+    { nom: "Dépôt revendeur (exemple)", type: "depot_revendeur", societeId: parfums.id, ville: "Paris", zone: "Île-de-France" },
   ]).returning();
   const [boutique, atelier, eshop, depot] = lieuxRows;
 
@@ -147,6 +147,9 @@ async function main() {
     }
     const [row] = await db.insert(schema.variantes).values({
       produitId: prodId, format: a.format, contenanceMl: a.ml, sku: a.sku, prixTtc: a.prix, coutRevient: a.cout, seuilAlerte: a.seuil, prixRevendeurHt: Math.round(a.prix / 2.4),
+      // Diffuseurs, recharges et bâtonnets : achetés finis et revendus ; parfums et coffrets : fabriqués par la Maison
+      provenance: a.type === "voiture" || a.sku === "GAM-BAT-01" ? "negoce" : "fabrication",
+      couvertureCibleJours: a.type === "voiture" ? 45 : 60,
     }).returning();
     const ref = { id: row.id, prix: a.prix, cout: a.cout, poids: a.poids, nom: `${a.nom} ${a.format}` };
     parSku.set(a.sku, ref);
@@ -177,9 +180,41 @@ async function main() {
     }),
   ).returning();
   const revendeursRows = await db.insert(schema.clients).values([
-    { nom: "Concept-store partenaire (exemple)", email: "contact@revendeur-exemple.fr", ville: "Paris", estRevendeur: true },
-    { nom: "Parfumerie de niche partenaire (exemple)", email: "achat@niche-exemple.fr", ville: "Lyon", estRevendeur: true },
+    { nom: "Concept-store partenaire (exemple)", email: "contact@revendeur-exemple.fr", ville: "Paris", estRevendeur: true, type: "revendeur", pays: "France", pipelineStatut: "actif", dateSignature: "2025-04-15", origine: "Prospection", contact: "Responsable achats" },
+    { nom: "Parfumerie de niche partenaire (exemple)", email: "achat@niche-exemple.fr", ville: "Lyon", estRevendeur: true, type: "revendeur", pays: "France", pipelineStatut: "actif", dateSignature: "2025-09-02", origine: "Recommandation", contact: "Gérante" },
   ]).returning();
+
+  // ---------- Hôtels et partenaires professionnels (exemples) ----------
+  const auj = new Date();
+  const ilYa = (jours: number) => new Date(auj.getTime() - jours * 864e5).toISOString().slice(0, 10);
+  const hotelsRows = await db.insert(schema.clients).values([
+    { nom: "Hôtel particulier Le Marais (exemple)", type: "hotel", email: "direction@hotel-marais-exemple.fr", contact: "Directrice d'exploitation", ville: "Paris 3e", pays: "France", pipelineStatut: "actif", dateSignature: "2025-06-10", origine: "Recommandation", notesB2b: "32 chambres. Diffuseurs dans le hall et les suites, recharges Musc Jasmin chaque mois." },
+    { nom: "Boutique-hôtel Montmartre (exemple)", type: "hotel", email: "contact@hotel-montmartre-exemple.fr", contact: "Gouvernante générale", ville: "Paris 18e", pays: "France", pipelineStatut: "actif", dateSignature: "2025-11-20", origine: "Salon ou événement", notesB2b: "Coffrets découverte en chambre pour les suites." },
+    { nom: "Hôtel spa bord de Marne (exemple)", type: "hotel", email: "achats@spa-marne-exemple.fr", contact: "Responsable spa", ville: "Nogent-sur-Marne", pays: "France", pipelineStatut: "actif", dateSignature: "2026-03-05", origine: "Prospection" },
+    { nom: "Palace Côte d'Azur (exemple)", type: "hotel", email: "achats@palace-exemple.fr", contact: "Directeur des achats", ville: "Nice", pays: "France", pipelineStatut: "negociation", origine: "Salon ou événement" },
+    { nom: "Hôtel boutique Bruxelles (exemple)", type: "hotel", email: "info@hotel-bruxelles-exemple.be", ville: "Bruxelles", pays: "Belgique", pipelineStatut: "qualifie", origine: "Site internet" },
+    { nom: "Résidence hôtelière Dakar (exemple)", type: "hotel", ville: "Dakar", pays: "Sénégal", pipelineStatut: "contacte", origine: "Recommandation", notesB2b: "Piste à l'international : pas de contact e-mail pour l'instant." },
+    { nom: "Concept-store Genève (exemple)", type: "revendeur", email: "hello@geneve-exemple.ch", ville: "Genève", pays: "Suisse", pipelineStatut: "prospect", origine: "Réseaux sociaux" },
+    { nom: "Agence événementielle (exemple)", type: "entreprise", email: "projets@agence-exemple.fr", contact: "Cheffe de projet", ville: "Paris", pays: "France", pipelineStatut: "perdu", origine: "Prospection", notesB2b: "Budget cadeaux trop serré cette année, à recontacter en septembre." },
+  ]).returning();
+  const hotelsActifs = hotelsRows.slice(0, 3);
+
+  // ---------- Salons et événements (exemples) ----------
+  const salonDate = new Date(auj.getFullYear() - 1, 11, 6);
+  const isoDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const evenementsRows = await db.insert(schema.evenements).values([
+    { nom: "Marché de Noël des créateurs (exemple)", type: "Salon grand public", ville: "Paris", pays: "France", dateDebut: isoDate(salonDate), dateFin: isoDate(new Date(salonDate.getTime() + 864e5)), statut: "termine", budget: 120000, coutReel: 138000, objectifContacts: 40 },
+    { nom: "Salon de l'hôtellerie et du bien-être (exemple)", type: "Salon professionnel", ville: "Paris", pays: "France", dateDebut: ilYa(400), dateFin: ilYa(397), statut: "termine", budget: 350000, coutReel: 320000, objectifContacts: 25 },
+    { nom: "Masterclass olfactive à la boutique", type: "Masterclass olfactive", ville: "Montreuil", pays: "France", dateDebut: ilYa(45), statut: "termine", budget: 30000, coutReel: 26000, objectifContacts: 15 },
+    { nom: "Salon professionnel hôtellerie de luxe (exemple)", type: "Salon professionnel", ville: "Cannes", pays: "France", dateDebut: ilYa(-40), dateFin: ilYa(-38), statut: "envisage", budget: 450000, objectifContacts: 30, notes: "Stand partagé à confirmer." },
+    { nom: "Pop-up Saint-Valentin", type: "Pop-up", ville: "Paris", pays: "France", dateDebut: ilYa(-55), dateFin: ilYa(-52), statut: "confirme", budget: 80000, objectifContacts: 50 },
+  ]).returning();
+  // Contacts pris sur les salons passés : une partie des clients et des partenaires
+  await db.update(schema.clients).set({ evenementId: evenementsRows[1].id, origine: "Salon ou événement" }).where(sql`id in (${sql.join([hotelsRows[1].id, hotelsRows[3].id].map((i) => sql`${i}`), sql`, `)})`);
+  for (const [ev, nb] of [[evenementsRows[0], 28], [evenementsRows[2], 11]] as const) {
+    const ids = Array.from({ length: nb }, () => choix(clientsRows).id);
+    await db.update(schema.clients).set({ evenementId: ev.id, origine: "Salon ou événement" }).where(sql`id in (${sql.join(ids.map((i) => sql`${i}`), sql`, `)}) and evenement_id is null`);
+  }
   // Le dépôt d'exemple est tenu par le premier revendeur (dépôt-vente)
   await db.update(schema.lieux).set({ clientId: revendeursRows[0].id }).where(eq(schema.lieux.id, depot.id));
 
@@ -199,7 +234,7 @@ async function main() {
   // Début d'activité de la boutique : février 2025 (création de Gamalion Paris)
   const debut = new Date(2025, 1, 7);
   type LigneSim = { ref: Ref; q: number; prix: number };
-  type VenteSim = { date: Date; canal: "boutique" | "eshop" | "revendeur" | "salon"; lieuId: number; clientId: number | null; lignes: LigneSim[]; paiement: string; statut: "payee" | "a_payer" };
+  type VenteSim = { date: Date; canal: "boutique" | "eshop" | "revendeur" | "salon" | "hotel"; lieuId: number; clientId: number | null; lignes: LigneSim[]; paiement: string; statut: "payee" | "a_payer" };
   const ventesSim: VenteSim[] = [];
   const poidsVendables = vendables.map((v) => [v, v.poids] as [Ref, number]);
   const saison = (m: number) => [0.8, 1.15, 0.85, 0.9, 1.0, 1.05, 0.85, 0.7, 0.9, 1.0, 1.25, 1.9][m];
@@ -242,8 +277,23 @@ async function main() {
       }
     }
   }
+  // Hôtels : première commande de diffuseurs à la signature, puis recharges tous les mois
+  const dif = ["GAM-DIF-NOIR", "GAM-DIF-OR"].map((s) => parSku.get(s)!);
+  const recharges = ["GAM-REC-1-120", "GAM-REC-2-120"].map((s) => parSku.get(s)!);
+  const coffretsDec = parSku.get("GAM-COF-PDL")!;
+  const prixPro = (r: Ref) => Math.round(Math.round(r.prix / 2.4) * (1 + TVA));
+  [["2025-06-10", 8, 6], ["2025-11-20", 4, 3], ["2026-03-05", 6, 5]].forEach(([sig, nbDif, nbRec], i) => {
+    const h = hotelsActifs[i];
+    const d0 = new Date(`${sig}T10:00:00`);
+    ventesSim.push({ date: d0, canal: "hotel", lieuId: atelier.id, clientId: h.id, paiement: "Virement", statut: "payee",
+      lignes: [{ ref: dif[i % 2], q: nbDif as number, prix: prixPro(dif[i % 2]) }, { ref: recharges[i % 2], q: nbDif as number, prix: prixPro(recharges[i % 2]) }] });
+    for (let m = new Date(d0.getTime() + 30 * 864e5); m <= fin; m = new Date(m.getTime() + 30 * 864e5)) {
+      const lignes: LigneSim[] = [{ ref: recharges[i % 2], q: (nbRec as number) + Math.floor(rnd() * 3), prix: prixPro(recharges[i % 2]) }];
+      if (i === 1) lignes.push({ ref: coffretsDec, q: 6 + Math.floor(rnd() * 6), prix: prixPro(coffretsDec) });
+      ventesSim.push({ date: new Date(m), canal: "hotel", lieuId: atelier.id, clientId: h.id, paiement: "Virement", statut: "payee", lignes });
+    }
+  });
   // Salon de décembre dernier
-  const salonDate = new Date(fin.getFullYear() - 1, 11, 6);
   for (let i = 0; i < 25; i++) {
     const ref = pondere(poidsVendables);
     const date = new Date(salonDate); date.setHours(12 + Math.floor(rnd() * 7));
@@ -258,7 +308,7 @@ async function main() {
   for (const vs of ventesSim) for (const l of vs.lignes) {
     const comps = nomencl.get(l.ref.id);
     if (comps) comps.forEach((c) => consommer(c, vs.lieuId, l.q)); else consommer(l.ref.id, vs.lieuId, l.q);
-    const e = vs.canal === "revendeur" ? undefined : echantillonDe.get(l.ref.id);
+    const e = vs.canal === "revendeur" || vs.canal === "hotel" ? undefined : echantillonDe.get(l.ref.id);
     if (e) consommer(e, vs.lieuId, 2 * l.q);
   }
 
@@ -300,7 +350,8 @@ async function main() {
         numero: `V-${a}-${String(n).padStart(5, "0")}`, date: vs.date, canal: vs.canal, lieuId: vs.lieuId, clientId: vs.clientId,
         userId: vs.canal === "boutique" ? choix([responsable.id, conseiller.id]) : null,
         totalTtc, totalHt: ht(totalTtc), coutTotal, statut: vs.statut, moyenPaiement: vs.paiement,
-        source: vs.canal === "eshop" ? "shopify" : vs.canal === "revendeur" ? "manuel" : "caisse",
+        source: vs.canal === "eshop" ? "shopify" : vs.canal === "revendeur" || vs.canal === "hotel" ? "manuel" : "caisse",
+        notes: vs.canal === "hotel" && vs.lignes.length && vs.lignes[0].ref.nom.startsWith("Recharge") ? "Réassort programmé" : null,
       };
     });
     const inserted = await db.insert(schema.ventes).values(ventesVals).returning({ id: schema.ventes.id, numero: schema.ventes.numero });
@@ -315,7 +366,7 @@ async function main() {
           mvts.push({ varianteId: c, lieuId: vs.lieuId, quantite: -l.q, type: "vente", reference: numero, date: vs.date, motif: comps ? "Composant de coffret" : null });
           stockFinal.set(k(c, vs.lieuId), (stockFinal.get(k(c, vs.lieuId)) ?? 0) - l.q);
         }
-        const e = vs.canal === "revendeur" ? undefined : echantillonDe.get(l.ref.id);
+        const e = vs.canal === "revendeur" || vs.canal === "hotel" ? undefined : echantillonDe.get(l.ref.id);
         if (e) {
           mvts.push({ varianteId: e, lieuId: vs.lieuId, quantite: -2 * l.q, type: "echantillon", reference: numero, date: vs.date, motif: "2 échantillons offerts par parfum" });
           stockFinal.set(k(e, vs.lieuId), (stockFinal.get(k(e, vs.lieuId)) ?? 0) - 2 * l.q);
@@ -424,13 +475,14 @@ async function main() {
   await db.execute(sql`
     with f as (
       select id, date, row_number() over (partition by extract(year from date) order by date, id) as n
-      from ventes where canal = 'revendeur'
+      from ventes where canal in ('revendeur', 'hotel')
     )
     update ventes v set numero_facture = 'F-' || extract(year from f.date)::int || '-' || lpad(f.n::text, 5, '0'),
       echeance = (f.date at time zone 'Europe/Paris')::date + 30
     from f where v.id = f.id`);
   // Les trois dernières factures revendeurs restent à encaisser (dont une échue en général)
   await db.execute(sql`update ventes set statut = 'a_payer' where id in (select id from ventes where canal = 'revendeur' order by date desc limit 3)`);
+  await db.execute(sql`update ventes set statut = 'a_payer' where id in (select id from ventes where canal = 'hotel' order by date desc limit 2)`);
 
   // ---------- Achats ----------
   console.log("Commandes d'achat…");
@@ -505,6 +557,60 @@ async function main() {
   await db.insert(schema.transfertLignes).values([
     { transfertId: tr.id, varianteId: parSku.get("GAM-HDO-100")!.id, quantite: 4 },
     { transfertId: tr.id, varianteId: parSku.get("GAM-TOM-100")!.id, quantite: 3 },
+  ]);
+
+  // ---------- Devis, réassorts et suivi commercial ----------
+  console.log("Hôtels, partenaires et pilotage…");
+  const anneeDevis = auj.getFullYear();
+  const prixHt = (sku: string) => Math.round(parSku.get(sku)!.prix / 2.4);
+  const ligneDevis = (sku: string, q: number) => ({ varianteId: parSku.get(sku)!.id, designation: parSku.get(sku)!.nom.replace(/ (Diffuseur|Coffret|120 ml|6 x 2 ml)$/, " · $1"), quantite: q, prixUnitaireHt: prixHt(sku) });
+  const devisDefs = [
+    { client: hotelsRows[3], statut: "envoye" as const, jours: 6, objet: "Diffuseurs pour le hall et les 12 suites", lignes: [ligneDevis("GAM-DIF-OR", 14), ligneDevis("GAM-REC-2-120", 28)], libre: { designation: "Installation et formation des équipes", quantite: 1, prixUnitaireHt: 35000 } },
+    { client: hotelsRows[4], statut: "brouillon" as const, jours: 1, objet: "Coffrets d'accueil en chambre", lignes: [ligneDevis("GAM-COF-PDL", 40), ligneDevis("GAM-SPR-01", 20)] },
+    { client: hotelsRows[1], statut: "accepte" as const, jours: 70, objet: "Coffrets découverte pour les suites", lignes: [ligneDevis("GAM-COF-PDL", 24)] },
+    { client: hotelsRows[7], statut: "refuse" as const, jours: 120, objet: "Cadeaux de fin d'année clients", lignes: [ligneDevis("GAM-COF-YEL", 150)] },
+    { client: hotelsRows[0], statut: "envoye" as const, jours: 40, objet: "Extension aux chambres du 2e étage", lignes: [ligneDevis("GAM-DIF-NOIR", 10), ligneDevis("GAM-REC-1-120", 10)] },
+  ];
+  for (const [i, d] of devisDefs.entries()) {
+    const lignes = [...d.lignes, ...(d.libre ? [{ varianteId: null, ...d.libre }] : [])];
+    const [dv] = await db.insert(schema.devis).values({
+      numero: `D-${anneeDevis}-${String(i + 1).padStart(5, "0")}`, clientId: d.client.id, date: new Date(auj.getTime() - d.jours * 864e5), statut: d.statut,
+      totalHt: lignes.reduce((t, l) => t + l.prixUnitaireHt * l.quantite, 0), objet: d.objet, userId: direction.id,
+      notes: "Tarifs professionnels HT, livraison offerte en France métropolitaine.",
+    }).returning();
+    await db.insert(schema.devisLignes).values(lignes.map((l) => ({ devisId: dv.id, ...l })));
+  }
+  await db.insert(schema.reassorts).values([
+    { clientId: hotelsActifs[0].id, varianteId: parSku.get("GAM-REC-1-120")!.id, quantite: 8, prixUnitaireHt: prixHt("GAM-REC-1-120"), frequenceJours: 30, prochaineDate: ilYa(2) },
+    { clientId: hotelsActifs[1].id, varianteId: parSku.get("GAM-REC-2-120")!.id, quantite: 4, prixUnitaireHt: prixHt("GAM-REC-2-120"), frequenceJours: 30, prochaineDate: ilYa(-5) },
+    { clientId: hotelsActifs[2].id, varianteId: parSku.get("GAM-REC-1-120")!.id, quantite: 6, prixUnitaireHt: prixHt("GAM-REC-1-120"), frequenceJours: 45, prochaineDate: ilYa(-20) },
+    { clientId: revendeursRows[1].id, varianteId: parSku.get("GAM-HDO-100")!.id, quantite: 3, prixUnitaireHt: prixHt("GAM-HDO-100"), frequenceJours: 60, prochaineDate: ilYa(-12) },
+  ]);
+  await db.insert(schema.activitesPartenaires).values([
+    { clientId: hotelsRows[3].id, date: new Date(auj.getTime() - 20 * 864e5), type: "Rendez-vous", note: "Visite du palace avec le directeur des achats : intéressé par une signature olfactive pour le hall.", userId: direction.id },
+    { clientId: hotelsRows[3].id, date: new Date(auj.getTime() - 6 * 864e5), type: "Devis", note: "Devis envoyé pour 14 diffuseurs et l'installation.", prochaineAction: "Relancer le devis", dateProchaineAction: ilYa(-1), userId: direction.id },
+    { clientId: hotelsRows[4].id, date: new Date(auj.getTime() - 12 * 864e5), type: "Envoi d'échantillons", note: "Coffret découverte envoyé à la directrice.", prochaineAction: "Appeler pour le retour sur les échantillons", dateProchaineAction: ilYa(3), userId: direction.id },
+    { clientId: hotelsRows[5].id, date: new Date(auj.getTime() - 30 * 864e5), type: "Appel", note: "Premier échange via un client de la boutique, ouverture prévue au printemps.", prochaineAction: "Envoyer la plaquette et les tarifs export", dateProchaineAction: ilYa(-10), userId: direction.id },
+    { clientId: hotelsRows[6].id, date: new Date(auj.getTime() - 4 * 864e5), type: "E-mail", note: "Le concept-store nous a écrit sur Instagram.", prochaineAction: "Proposer un rendez-vous en visio", dateProchaineAction: ilYa(-6), userId: direction.id },
+    { clientId: hotelsActifs[0].id, date: new Date(auj.getTime() - 15 * 864e5), type: "Visite", note: "Point trimestriel : diffuseurs bien appréciés des clients, demande d'extension au 2e étage.", userId: direction.id },
+  ]);
+  // Ventes déclarées par le revendeur en achat ferme (sans connexion directe)
+  const moisPrec = new Date(auj.getFullYear(), auj.getMonth() - 1, 1);
+  const finMoisPrec = new Date(auj.getFullYear(), auj.getMonth(), 0);
+  await db.insert(schema.selloutRevendeurs).values(["GAM-HDO-100", "GAM-TOM-15", "GAM-BIS-15", "GAM-NOB-100"].filter((s) => parSku.has(s)).map((s, i) => ({
+    clientId: revendeursRows[1].id, varianteId: parSku.get(s)!.id, periodeDebut: isoDate(moisPrec), periodeFin: isoDate(finMoisPrec), quantiteVendue: 2 + i, stockRestant: 3 - (i % 3),
+    importeLe: new Date(auj.getTime() - 12 * 864e5),
+  })));
+  // Références en suivi rapproché : boutique, en ligne, revendeur et hôtels
+  const pilotes = ["GAM-HDO-100", "GAM-HDO-15", "GAM-TOM-100", "GAM-TOM-15", "GAM-BIS-15", "GAM-COF-PDL", "GAM-SPR-01", "GAM-DIF-NOIR", "GAM-REC-1-120", "GAM-BAT-01"].filter((s) => parSku.has(s));
+  await db.update(schema.variantes).set({ pilote: true }).where(sql`sku in (${sql.join(pilotes.map((p) => sql`${p}`), sql`, `)})`);
+  await db.update(schema.variantes).set({ ean: sql`'376' || lpad(id::text, 10, '0')` }).where(sql`sku in (${sql.join(pilotes.slice(0, 8).map((p) => sql`${p}`), sql`, `)})`);
+  // Comptage tournant récent sur 7 des 10 références (sans écart)
+  await db.insert(schema.mouvements).values(pilotes.slice(0, 7).map((s) => ({ varianteId: parSku.get(s)!.id, lieuId: boutique.id, quantite: 0, type: "inventaire" as const, reference: "INV-TOURNANT", motif: "Comptage tournant", userId: responsable.id, date: new Date(auj.getTime() - 20 * 864e5) })));
+  await db.insert(schema.synchronisations).values([
+    { source: "shopify", operation: "import des commandes", statut: "ok", resume: "Commandes du jour importées", date: new Date(auj.getTime() - 3 * 3600e3) },
+    { source: "caisse", operation: "import CSV caisse-boutique.csv (Boutique Montreuil)", statut: "ok", resume: "Tickets de la veille importés", date: new Date(auj.getTime() - 20 * 3600e3) },
+    { source: "revendeur", operation: "relevé Parfumerie de niche partenaire (exemple)", statut: "ok", resume: "4 références", date: new Date(auj.getTime() - 12 * 864e5) },
   ]);
 
   console.log("Terminé. Connexion : direction@gamalion.fr / Gamalion2026!");
