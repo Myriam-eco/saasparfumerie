@@ -17,6 +17,15 @@ import { Carte, PageHeader, Pastille, Message } from "@/components/ui";
 import { FiltreLieu } from "@/components/filtre-lieu";
 import { GraphCA } from "@/components/graph-ca";
 
+const DEMARRAGE: { titre: string; detail: string; href: string; permission: Parameters<typeof can>[1] }[] = [
+  { titre: "Compter le stock de départ", detail: "Inventaire rapide par lieu, au scan ou à la saisie", href: "/stocks/inventaire", permission: "stocks_ajuster" },
+  { titre: "Compléter le catalogue", detail: "Coûts de revient, codes-barres, seuils d'alerte", href: "/catalogue", permission: "catalogue_modifier" },
+  { titre: "Ajouter les fournisseurs", detail: "Contacts, délais, composants et produits revendus", href: "/fournisseurs", permission: "achats" },
+  { titre: "Ajouter hôtels, revendeurs et clients", detail: "Suivi des partenaires et conditions professionnelles", href: "/partenaires", permission: "b2b" },
+  { titre: "Brancher Shopify et la caisse", detail: "Les ventes arrivent alors toutes seules", href: "/connexions", permission: "integrations" },
+  { titre: "Inviter l'équipe", detail: "Un accès par personne, selon son rôle et sa boutique", href: "/parametres", permission: "parametres" },
+];
+
 export default async function TableauDeBord({ searchParams }: PageProps<"/">) {
   const user = await requireUser();
   if (!can(user.role, "dashboard")) redirect(can(user.role, "ventes_voir") ? "/ventes" : "/stocks");
@@ -34,6 +43,7 @@ export default async function TableauDeBord({ searchParams }: PageProps<"/">) {
   const panier = k.mois.nb ? k.mois.ca / k.mois.nb : 0;
   const panierN1 = k.moisN1.nb ? k.moisN1.ca / k.moisN1.nb : 0;
   const maxLieu = Math.max(1, ...parLieu.map((l) => l.ca));
+  const demarrage = dernieres.length === 0 && mouvements.length === 0;
   const dateLongue = new Date(`${k.auj}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
   return (
@@ -53,6 +63,22 @@ export default async function TableauDeBord({ searchParams }: PageProps<"/">) {
             return <Link key={r.href} href={r.href} className="btn-secondaire"><I size={16} /> {r.titre}</Link>;
           })}
         </nav>
+      )}
+
+      {demarrage && (
+        <Carte titre="Pour bien démarrer" className="mb-6">
+          <p className="mb-4 text-sm text-gris">L&apos;outil est vide : les chiffres se rempliront au fil des saisies et des imports. Dans l&apos;ordre conseillé :</p>
+          <ol className="grid gap-2 text-sm sm:grid-cols-2 xl:grid-cols-3">
+            {DEMARRAGE.filter((e) => can(user.role, e.permission)).map((e, i) => (
+              <li key={e.href}>
+                <Link href={e.href} className="flex h-full gap-3 rounded-xl border border-ivoire-2 p-3 hover:border-or">
+                  <span className="font-serif text-lg text-or">{i + 1}</span>
+                  <span><span className="block font-medium">{e.titre}</span><span className="text-xs text-gris">{e.detail}</span></span>
+                </Link>
+              </li>
+            ))}
+          </ol>
+        </Carte>
       )}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -151,6 +177,7 @@ export default async function TableauDeBord({ searchParams }: PageProps<"/">) {
         <Carte titre="Meilleures ventes" action={<span className="text-xs text-gris">30 derniers jours</span>} padding={false}>
           <table className="tableau">
             <tbody>
+              {top.length === 0 && <tr><td className="text-gris">Aucune vente sur les 30 derniers jours.</td></tr>}
               {top.map((t, i) => (
                 <tr key={`${t.produit}-${t.format}`}>
                   <td className="w-8 text-gris">{i + 1}</td>
@@ -184,6 +211,7 @@ export default async function TableauDeBord({ searchParams }: PageProps<"/">) {
         <Carte titre="Dernières ventes" action={<Link href="/ventes" className="text-xs text-or hover:underline">Toutes les ventes</Link>} padding={false}>
           <table className="tableau">
             <tbody>
+              {dernieres.length === 0 && <tr><td className="text-gris">Aucune vente pour l&apos;instant. <Link href="/ventes/nouvelle" className="text-or hover:underline">Saisir une vente</Link></td></tr>}
               {dernieres.map((v) => (
                 <tr key={v.id}>
                   <td>

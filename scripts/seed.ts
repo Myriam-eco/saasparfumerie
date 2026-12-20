@@ -3,7 +3,9 @@
  * Le catalogue et les prix viennent du site maisongamalion.fr (décembre 2026).
  * Les ventes, stocks, fournisseurs et coûts de revient sont SIMULÉS pour la démonstration.
  *
- * Usage : npm run db:seed   (vide puis remplit la base)
+ * Usage : npm run db:seed     (vide puis remplit la base avec la démonstration complète)
+ *         npm run db:vierge    (vide la base et ne garde que le nécessaire pour démarrer : sociétés, lieux,
+ *                               comptes d'accès et catalogue du site, sans stock, vente, client, fournisseur ni coût)
  */
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
@@ -27,6 +29,7 @@ const pondere = <T,>(t: [T, number][]) => {
   return t[t.length - 1][0];
 };
 
+const VIERGE = process.argv.includes("--vierge");
 const TVA = 0.2;
 const ht = (ttc: number) => Math.round(ttc / (1 + TVA));
 
@@ -45,7 +48,7 @@ async function main() {
     { nom: "Boutique Montreuil", type: "boutique", societeId: paris.id, adresse: "23 rue du Capitaine Dreyfus", ville: "Montreuil", zone: "Île-de-France" },
     { nom: "Atelier et réserve", type: "atelier", societeId: parfums.id, adresse: "13 rue Léopold Survage", ville: "Créteil", zone: "Île-de-France" },
     { nom: "E-shop", type: "eshop", societeId: parfums.id, ville: "En ligne", zone: "France entière (en ligne)" },
-    { nom: "Dépôt revendeur (exemple)", type: "depot_revendeur", societeId: parfums.id, ville: "Paris", zone: "Île-de-France" },
+    ...(VIERGE ? [] : [{ nom: "Dépôt revendeur (exemple)", type: "depot_revendeur" as const, societeId: parfums.id, ville: "Paris", zone: "Île-de-France" }]),
   ]).returning();
   const [boutique, atelier, eshop, depot] = lieuxRows;
 
@@ -113,7 +116,7 @@ async function main() {
     for (const v of p.v) {
       const sku = `GAM-${p.code}-${v.ml}`;
       const [row] = await db.insert(schema.variantes).values({
-        produitId: prod.id, format: v.format, contenanceMl: v.ml, sku, prixTtc: v.prix, prixRevendeurHt: v.revendeur, coutRevient: v.cout, seuilAlerte: v.seuil,
+        produitId: prod.id, format: v.format, contenanceMl: v.ml, sku, prixTtc: v.prix, prixRevendeurHt: v.revendeur, coutRevient: VIERGE ? 0 : v.cout, seuilAlerte: VIERGE ? 0 : v.seuil,
       }).returning();
       const ref = { id: row.id, prix: v.prix, cout: v.cout, ml: v.ml, nom: `${p.nom} ${v.format}`, revendeur: v.revendeur,
         poids: p.poids * (v.ml === 100 ? 1 : v.ml === 50 ? 0.7 : v.ml === 15 ? 1.1 : 0.5) };
@@ -146,7 +149,7 @@ async function main() {
       produitsCache.set(a.nom, prodId);
     }
     const [row] = await db.insert(schema.variantes).values({
-      produitId: prodId, format: a.format, contenanceMl: a.ml, sku: a.sku, prixTtc: a.prix, coutRevient: a.cout, seuilAlerte: a.seuil, prixRevendeurHt: Math.round(a.prix / 2.4),
+      produitId: prodId, format: a.format, contenanceMl: a.ml, sku: a.sku, prixTtc: a.prix, coutRevient: VIERGE ? 0 : a.cout, seuilAlerte: VIERGE ? 0 : a.seuil, prixRevendeurHt: Math.round(a.prix / 2.4),
       // Diffuseurs, recharges et bâtonnets : achetés finis et revendus ; parfums et coffrets : fabriqués par la Maison
       provenance: a.type === "voiture" || a.sku === "GAM-BAT-01" ? "negoce" : "fabrication",
       couvertureCibleJours: a.type === "voiture" ? 45 : 60,
@@ -162,6 +165,13 @@ async function main() {
     ["GAM-HDO-15", "GAM-NOB-15", "GAM-PAL-15"].map((s) => ({ kitVarianteId: cac.id, composantVarianteId: parSku.get(s)!.id, quantite: 1 })),
   );
   const nomencl = new Map<number, number[]>([[cac.id, ["GAM-HDO-15", "GAM-NOB-15", "GAM-PAL-15"].map((s) => parSku.get(s)!.id)]]);
+  if (VIERGE) {
+    // Démarrage à zéro : aucune donnée chiffrée, tout se saisit ou s'importe depuis l'outil
+    await db.insert(schema.reglages).values({ cle: "donnees.mode", valeur: "vierge" });
+    console.log("Base prête, sans aucune donnée chiffrée. Connexion : direction@gamalion.fr / Gamalion2026!");
+    await client.end();
+    return;
+  }
   const echantillonDe = new Map<number, number>();
   for (const p of parfumsDef) for (const ml of [100, 50, 15]) {
     const v = parSku.get(`GAM-${p.code}-${ml}`);
