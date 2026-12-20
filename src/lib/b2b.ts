@@ -61,6 +61,21 @@ export async function creerCommandeB2b(tx: Tx, p: { clientId: number; canal: "ho
   return v;
 }
 
+/** Génère la commande d'un réassort programmé (facture et sortie de stock) et programme le suivant, en une seule transaction. */
+export async function genererReassortTx(id: number, userId: number | null) {
+  const lieuId = await lieuExpedition();
+  if (!lieuId) throw new Error("Aucun lieu d'expédition.");
+  return db.transaction(async (tx) => {
+    const [r] = await tx.select({ r: schema.reassorts, type: schema.clients.type }).from(schema.reassorts).innerJoin(schema.clients, eq(schema.clients.id, schema.reassorts.clientId)).where(eq(schema.reassorts.id, id)).for("update");
+    if (!r || !r.r.actif) throw new Error("Réassort introuvable.");
+    const v = await creerCommandeB2b(tx, { clientId: r.r.clientId, canal: r.type === "hotel" ? "hotel" : "revendeur", lieuId, lignes: [{ varianteId: r.r.varianteId, quantite: r.r.quantite, prixUnitaireHt: r.r.prixUnitaireHt }], userId, notes: "Réassort programmé" });
+    const base = new Date(Math.max(Date.now(), new Date(r.r.prochaineDate).getTime()));
+    await tx.update(schema.reassorts).set({ prochaineDate: new Date(base.getTime() + r.r.frequenceJours * 864e5).toISOString().slice(0, 10) }).where(eq(schema.reassorts.id, id));
+    await tx.insert(schema.activitesPartenaires).values({ clientId: r.r.clientId, type: "Réassort", note: `Réassort livré : commande ${v.numero}${userId ? "" : " (automatique)"}`, userId });
+    return v;
+  });
+}
+
 const pdfTexte = (s: string) => s.replace(/[\u202f\u00a0]/g, " ").replace(/[’]/g, "'");
 const ENCRE = rgb(0.08, 0.075, 0.067);
 const GRIS = rgb(0.45, 0.43, 0.4);

@@ -1,12 +1,18 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AlertTriangle, ArrowDownRight, ArrowUpRight } from "lucide-react";
+import { AlertTriangle, ArrowDownRight, ArrowUpRight, ArrowLeftRight, ClipboardList, FlaskConical, Handshake, Hotel, Receipt, ScanLine, Truck, Upload, Wallet } from "lucide-react";
+
+const ICONES = { Receipt, Hotel, ScanLine, Truck, ClipboardList, FlaskConical, Upload, Handshake, Wallet, ArrowLeftRight } as const;
 import { requireUser } from "@/lib/session";
 import { can } from "@/lib/permissions";
 import { filtreLieux } from "@/lib/queries/lieux";
 import { alertes as alertesAuto } from "@/lib/alertes";
-import { kpis, caMensuel, caParLieu, topProduits, alertesStock, dernieresVentes, enAttente } from "@/lib/queries/dashboard";
-import { eur, eur0, num, percent, dateHeure, CANAL_LABELS } from "@/lib/format";
+import { kpis, caMensuel, caParLieu, topProduits, alertesStock, dernieresVentes, enAttente, aLancer, derniersMouvements } from "@/lib/queries/dashboard";
+import { raccourcisPour } from "@/lib/raccourcis";
+import { propositions } from "@/lib/approvisionnement";
+import { genererReassort } from "@/actions/b2b";
+import { FormAction } from "@/components/form-action";
+import { eur, eur0, num, percent, dateHeure, dateCourte, jourIso, CANAL_LABELS, MOUVEMENT_LABELS } from "@/lib/format";
 import { Carte, PageHeader, Pastille, Message } from "@/components/ui";
 import { FiltreLieu } from "@/components/filtre-lieu";
 import { GraphCA } from "@/components/graph-ca";
@@ -18,9 +24,12 @@ export default async function TableauDeBord({ searchParams }: PageProps<"/">) {
   const { visibles, ids, choisi } = await filtreLieux(user, sp.lieu as string | undefined);
   const marges = can(user.role, "voir_marges");
 
-  const [k, mensuel, parLieu, top, alertes, dernieres, attente, auto] = await Promise.all([
+  const [k, mensuel, parLieu, top, alertes, dernieres, attente, auto, lancer, mouvements, appro] = await Promise.all([
     kpis(ids), caMensuel(ids), caParLieu(ids), topProduits(ids), alertesStock(ids), dernieresVentes(ids), enAttente(), alertesAuto(user.role),
+    can(user.role, "b2b") ? aLancer() : null, derniersMouvements(ids), can(user.role, "achats") ? propositions() : null,
   ]);
+  const raccourcis = raccourcisPour(user.role).slice(0, 6);
+  const aujourdhui = jourIso();
   const margeMois = k.mois.ht ? (k.mois.ht - k.mois.cout) / k.mois.ht : 0;
   const panier = k.mois.nb ? k.mois.ca / k.mois.nb : 0;
   const panierN1 = k.moisN1.nb ? k.moisN1.ca / k.moisN1.nb : 0;
@@ -36,6 +45,15 @@ export default async function TableauDeBord({ searchParams }: PageProps<"/">) {
         actions={<FiltreLieu lieux={visibles} valeur={choisi} />}
       />
       {sp.refus && <Message ton="ambre">Cette page n&apos;est pas accessible avec votre rôle.</Message>}
+
+      {raccourcis.length > 0 && (
+        <nav aria-label="Actions rapides" className="mb-6 flex flex-wrap gap-2">
+          {raccourcis.map((r) => {
+            const I = ICONES[r.icone as keyof typeof ICONES] ?? Receipt;
+            return <Link key={r.href} href={r.href} className="btn-secondaire"><I size={16} /> {r.titre}</Link>;
+          })}
+        </nav>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Aujourd'hui" valeur={eur0(k.jour.ca)} detail={`${num(k.jour.nb)} vente${k.jour.nb > 1 ? "s" : ""}`} evol={evol(k.jour.ca, k.jourN1.ca)} compare="vs même jour sem. dernière" />
@@ -64,6 +82,50 @@ export default async function TableauDeBord({ searchParams }: PageProps<"/">) {
       )}
 
       <div className="mt-6 grid gap-6 xl:grid-cols-3">
+        {(lancer || appro) && (
+          <Carte titre="À lancer" padding={false}>
+            <ul className="divide-y divide-ivoire-2 text-sm">
+              {appro && (appro.achats.length > 0 || appro.fabrications.length > 0) && (
+                <li className="px-5 py-3">
+                  <Link href="/approvisionnement" className="flex justify-between hover:text-or">
+                    <span>{appro.achats.length} bon(s) de commande et {appro.fabrications.length} fabrication(s) à préparer</span><span className="text-gris">→</span>
+                  </Link>
+                </li>
+              )}
+              {lancer?.reassorts.map((r) => (
+                <li key={r.id} className="flex items-center justify-between gap-3 px-5 py-3">
+                  <span>{r.client}<span className="block text-xs text-gris">{r.quantite} × {r.article} · {r.prochaine < aujourdhui ? <span className="text-rouge">en retard</span> : dateCourte(r.prochaine)}{r.automatique ? " · automatique" : ""}</span></span>
+                  <FormAction action={genererReassort} bouton="Lancer" boutonClass="btn-discret"><input type="hidden" name="id" value={r.id} /></FormAction>
+                </li>
+              ))}
+              {lancer && lancer.reassorts.length === 0 && (!appro || (!appro.achats.length && !appro.fabrications.length)) && <li className="px-5 py-3 text-gris">Rien à lancer cette semaine.</li>}
+            </ul>
+          </Carte>
+        )}
+        <Carte titre="En attente" padding={false}>
+          <ul className="divide-y divide-ivoire-2 text-sm">
+            {lancer && lancer.devis > 0 && <li><Link href="/hotels" className="flex justify-between px-5 py-3 hover:text-or"><span>{lancer.devis} devis envoyé(s) sans réponse</span><span className="text-gris">{eur0(lancer.devis_montant)} HT</span></Link></li>}
+            {lancer && lancer.brouillons > 0 && can(user.role, "achats") && <li><Link href="/achats" className="flex justify-between px-5 py-3 hover:text-or"><span>{lancer.brouillons} bon(s) de commande à vérifier et envoyer</span><span className="text-gris">→</span></Link></li>}
+            {attente.commandes > 0 && can(user.role, "achats") && <li><Link href="/achats" className="flex justify-between px-5 py-3 hover:text-or"><span>{attente.commandes} commande(s) fournisseur en cours</span><span className="text-gris">{eur0(attente.montantCommandes)} HT</span></Link></li>}
+            {attente.impayes > 0 && marges && <li><Link href={can(user.role, "depots") ? "/depots" : "/ventes?statut=a_payer"} className="flex justify-between px-5 py-3 hover:text-or"><span>{attente.impayes} facture(s) client à encaisser</span><span className="text-gris">{eur0(attente.montantImpayes)} TTC</span></Link></li>}
+            {attente.transferts > 0 && can(user.role, "transferts") && <li><Link href="/transferts" className="flex justify-between px-5 py-3 hover:text-or"><span>{attente.transferts} transfert(s) à réceptionner</span><span className="text-gris">→</span></Link></li>}
+            {!(lancer?.devis || attente.commandes || attente.impayes || attente.transferts) && <li className="px-5 py-3 text-gris">Rien en attente.</li>}
+          </ul>
+        </Carte>
+        <Carte titre="Derniers mouvements de stock" action={can(user.role, "stocks_voir") ? <Link href="/stocks/mouvements" className="text-xs text-or hover:underline">Tout voir</Link> : undefined} padding={false}>
+          <ul className="divide-y divide-ivoire-2 text-sm">
+            {mouvements.length === 0 && <li className="px-5 py-3 text-gris">Aucun mouvement.</li>}
+            {mouvements.map((m) => (
+              <li key={m.id} className="flex items-center justify-between gap-3 px-5 py-2.5">
+                <span className="min-w-0"><span className="block truncate">{m.article}</span><span className="text-xs text-gris">{MOUVEMENT_LABELS[m.type as keyof typeof MOUVEMENT_LABELS] ?? m.type} · {m.lieu} · {dateHeure(m.date)}</span></span>
+                <span className={`shrink-0 font-medium ${m.quantite > 0 ? "text-vert" : "text-encre"}`}>{m.quantite > 0 ? "+" : ""}{m.quantite}</span>
+              </li>
+            ))}
+          </ul>
+        </Carte>
+      </div>
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-3">
         <Carte titre="Chiffre d'affaires par mois" className="xl:col-span-2" action={<span className="text-xs text-gris">TTC · 13 mois</span>}>
           <GraphCA data={mensuel} />
         </Carte>
@@ -82,29 +144,6 @@ export default async function TableauDeBord({ searchParams }: PageProps<"/">) {
               </li>
             ))}
           </ul>
-          {(attente.commandes > 0 || attente.transferts > 0 || attente.impayes > 0 || attente.composants > 0) && (
-            <div className="mt-6 space-y-2 border-t border-ivoire-2 pt-4 text-sm">
-              <p className="surtitre mb-2">En attente</p>
-              {attente.commandes > 0 && can(user.role, "achats") && (
-                <Link href="/achats" className="flex justify-between hover:text-or"><span>{attente.commandes} commande{attente.commandes > 1 ? "s" : ""} fournisseur</span><span className="text-gris">{eur0(attente.montantCommandes)} HT</span></Link>
-              )}
-              {attente.aRelancer > 0 && can(user.role, "achats") && (
-                <Link href="/achats" className="flex justify-between text-rouge hover:text-or"><span>{attente.aRelancer} fournisseur{attente.aRelancer > 1 ? "s" : ""} à relancer</span><span>→</span></Link>
-              )}
-              {attente.composants > 0 && can(user.role, "production") && (
-                <Link href="/production/composants?alertes=1" className="flex justify-between hover:text-or"><span>{attente.composants} composant{attente.composants > 1 ? "s" : ""} de fabrication sous le seuil</span><span className="text-gris">→</span></Link>
-              )}
-              {attente.facturesFournisseurs > 0 && can(user.role, "finance") && (
-                <Link href="/finance" className="flex justify-between text-rouge hover:text-or"><span>{attente.facturesFournisseurs} facture{attente.facturesFournisseurs > 1 ? "s" : ""} fournisseur échue{attente.facturesFournisseurs > 1 ? "s" : ""}</span><span>→</span></Link>
-              )}
-              {attente.transferts > 0 && can(user.role, "transferts") && (
-                <Link href="/transferts" className="flex justify-between hover:text-or"><span>{attente.transferts} transfert{attente.transferts > 1 ? "s" : ""} à réceptionner</span><span className="text-gris">→</span></Link>
-              )}
-              {attente.impayes > 0 && marges && (
-                <Link href={can(user.role, "depots") ? "/depots" : "/ventes?statut=a_payer"} className="flex justify-between hover:text-or"><span>{attente.impayes} facture{attente.impayes > 1 ? "s" : ""} revendeur à encaisser</span><span className="text-gris">{eur0(attente.montantImpayes)}</span></Link>
-              )}
-            </div>
-          )}
         </Carte>
       </div>
 

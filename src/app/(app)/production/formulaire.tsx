@@ -13,11 +13,14 @@ export function FormulaireFabrication(props: {
   lieux: { id: number; nom: string }[];
   fournisseurs: { id: number; nom: string }[];
   voirCouts: boolean;
+  /** Pré-remplissage depuis les propositions de fabrication */
+  varianteDefaut?: number | null;
+  quantiteDefaut?: number | null;
 }) {
   const [state, action, pending] = useActionState(lancerFabrication, undefined);
-  const [varianteId, setVarianteId] = useState<number | null>(null);
+  const [varianteId, setVarianteId] = useState<number | null>(props.varianteDefaut ?? null);
   const [lieuId, setLieuId] = useState(props.lieux[0]?.id ?? 0);
-  const [quantite, setQuantite] = useState(50);
+  const [quantite, setQuantite] = useState(props.quantiteDefaut ?? 50);
   const [facon, setFacon] = useState("0");
   const [aujourdhui] = useState(() => new Date().toISOString().slice(0, 10));
   const produit = props.produits.find((p) => p.id === varianteId);

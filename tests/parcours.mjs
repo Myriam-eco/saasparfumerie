@@ -275,6 +275,104 @@ ok(await p.isVisible("text=À traiter"), "alertes automatiques sur le tableau de
 const cron = await ctx.request.get(`${B}/api/cron/synthese`);
 ok(cron.status() === 401, "synthèse automatique protégée par CRON_SECRET");
 
+// 8 decies. Accueil, recherche et saisie rapide
+await p.goto(B + "/");
+ok(await p.isVisible("nav[aria-label='Actions rapides']") && await p.isVisible("text=À lancer") && await p.isVisible("text=En attente") && await p.isVisible("text=Derniers mouvements de stock"), "accueil : raccourcis, à lancer, en attente, derniers mouvements");
+await p.keyboard.press("Control+k");
+await p.fill("dialog input[aria-label=Rechercher]", "Tombouctou");
+await p.waitForSelector("dialog [role=option]:has-text('Tombouctou')", { timeout: 15000 }).catch(() => null);
+ok(await p.isVisible("dialog [role=option]:has-text('Tombouctou')"), "recherche globale (Ctrl+K) trouve un article");
+await p.keyboard.press("Escape");
+
+const avantScan = await stock("GAM-TOM-100", 2);
+await p.goto(B + "/ventes/nouvelle");
+const scan = p.locator("input[aria-label='Scanner un code-barres ou un SKU']");
+await scan.fill("GAM-TOM-100"); await scan.press("Enter");
+await scan.fill("gam-tom-100"); await scan.press("Enter");
+ok((await p.locator("input[type=number] >> nth=0").inputValue()) === "2", "vente : deux scans du même article = une ligne de 2");
+await p.selectOption("#client", { index: 1 });
+await p.click("text=Enregistrer la vente");
+await p.waitForURL(/\/ventes\/\d+\?ok=1/);
+ok((await stock("GAM-TOM-100", 2)) === avantScan - 2, "vente scannée : stock décrémenté");
+
+// Inventaire en lot : seuls les articles comptés bougent, en une fois
+const tomB = await stock("GAM-TOM-100", 1);
+const nobB = await stock("GAM-NOB-100", 1);
+await p.goto(B + "/stocks/inventaire?lieu=1");
+await p.fill("input[aria-label='Compté GAM-SUB-50']", "7");
+const scanInv = p.locator("input[aria-label='Scanner un article']");
+for (let i = 0; i < 3; i++) { await scanInv.fill("GAM-NOB-100"); await scanInv.press("Enter"); }
+await p.click("button:has-text(\"Valider l'inventaire\")");
+await p.waitForSelector("form [role=status], form [role=alert]");
+ok((await stock("GAM-SUB-50", 1)) === 7 && (await stock("GAM-NOB-100", 1)) === 3 && (await stock("GAM-TOM-100", 1)) === tomB, `inventaire en lot : comptés appliqués, le reste inchangé (NOB ${nobB} → 3)`);
+
+// 8 undecies. Approvisionnement : bons préparés automatiquement, sans doublon
+await p.goto(B + "/approvisionnement");
+ok(await p.isVisible("text=À fabriquer"), "propositions de fabrication");
+const brouillons0 = (await sql`select count(*)::int n from commandes_achat where statut = 'brouillon'`)[0].n;
+await p.click("button:has-text('Préparer ce bon') >> nth=0");
+await p.waitForURL(/\/achats\/\d+$/);
+const idBon = Number(p.url().match(/achats\/(\d+)/)[1]);
+ok((await sql`select count(*)::int n from commandes_achat where statut = 'brouillon'`)[0].n === brouillons0 + 1, "bon de commande préparé en brouillon");
+await p.goto(B + "/approvisionnement");
+if (await p.isVisible("button:has-text('Préparer les')")) { await p.click("button:has-text('Préparer les')"); await p.waitForLoadState("networkidle"); }
+const doublons = await sql`select coalesce(l.variante_id, -l.composant_id) k from commande_achat_lignes l join commandes_achat c on c.id = l.commande_id where c.statut = 'brouillon' group by 1 having count(*) > 1`;
+ok(doublons.length === 0, "aucun article proposé deux fois (les brouillons comptent comme « en commande »)");
+
+// Réception d'un produit revendu : coût moyen pondéré, puis stock
+const ligneBon = (await sql`select l.id, l.variante_id, l.quantite, l.prix_unitaire_ht, v.cout_revient, v.provenance from commande_achat_lignes l join variantes v on v.id = l.variante_id where l.commande_id = ${idBon} and v.provenance = 'negoce' limit 1`)[0];
+if (ligneBon) {
+  const totAvant = Math.max(0, (await sql`select coalesce(sum(quantite),0)::int t from stocks where variante_id = ${ligneBon.variante_id}`)[0].t);
+  const atelierAvant = (await sql`select coalesce(sum(quantite),0)::int t from stocks where variante_id = ${ligneBon.variante_id} and lieu_id = 2`)[0].t;
+  await sql`update commande_achat_lignes set prix_unitaire_ht = ${ligneBon.prix_unitaire_ht + 300} where id = ${ligneBon.id}`;
+  await p.goto(`${B}/achats/${idBon}`);
+  await p.click("text=marquer comme envoyée");
+  await p.waitForLoadState("networkidle");
+  await p.fill(`input[name=recu_${ligneBon.id}]`, String(ligneBon.quantite));
+  await p.click("text=Enregistrer la réception");
+  await p.waitForSelector("form [role=status]");
+  const attendu = Math.round((totAvant * ligneBon.cout_revient + ligneBon.quantite * (ligneBon.prix_unitaire_ht + 300)) / (totAvant + ligneBon.quantite));
+  const apres = (await sql`select cout_revient from variantes where id = ${ligneBon.variante_id}`)[0].cout_revient;
+  ok(apres === attendu, `réception : coût de revient recalculé au coût moyen pondéré (${ligneBon.cout_revient} → ${apres})`);
+  ok((await sql`select coalesce(sum(quantite),0)::int t from stocks where variante_id = ${ligneBon.variante_id} and lieu_id = 2`)[0].t === atelierAvant + ligneBon.quantite, "réception : stock de l'atelier augmenté");
+} else ok(false, "le bon préparé contient un produit revendu");
+
+// 8 duodecies. Tâches automatiques (même code que le cron quotidien)
+const auto = (await sql`update reassorts set prochaine_date = current_date where automatique and actif returning id, client_id, frequence_jours`)[0];
+const ventesAuto0 = (await sql`select count(*)::int n from ventes where client_id = ${auto.client_id}`)[0].n;
+await sql`update devis set statut = 'envoye', date = now() - interval '90 days', validite_jours = 30 where id = (select min(id) from devis where statut <> 'accepte')`;
+await p.goto(B + "/parametres?onglet=automatismes");
+await p.click("button:has-text('Lancer maintenant')");
+await p.waitForSelector("form [role=status], form [role=alert]");
+ok((await sql`select count(*)::int n from ventes where client_id = ${auto.client_id}`)[0].n === ventesAuto0 + 1 && (await sql`select (prochaine_date = current_date + frequence_jours) ok from reassorts where id = ${auto.id}`)[0].ok, "réassort automatique commandé et reprogrammé");
+ok((await sql`select count(*)::int n from devis where statut = 'envoye' and date + make_interval(days => validite_jours) < now()`)[0].n === 0, "devis échus passés en « expiré »");
+await p.click("button:has-text('Lancer maintenant')");
+await p.waitForTimeout(1500);
+ok((await sql`select count(*)::int n from ventes where client_id = ${auto.client_id}`)[0].n === ventesAuto0 + 1, "relancer les tâches ne crée pas de doublon");
+const quotidien = await ctx.request.get(`${B}/api/cron/quotidien`);
+ok(quotidien.status() === 401, "tâches quotidiennes protégées par CRON_SECRET");
+
+// Relevé revendeur avec colonnes non standard : aperçu puis correspondance
+const enDepot2 = (await sql`select v.sku, s.quantite from stocks s join variantes v on v.id = s.variante_id where s.lieu_id = 4 and s.quantite > 1 limit 1`)[0];
+const nbDepot2 = (await sql`select count(*)::int n from ventes where source = 'depot'`)[0].n;
+await p.goto(B + "/connexions");
+await p.selectOption("#clientIdReleve", String(concept));
+await p.setInputFiles("#fichierReleve", { name: "export-revendeur.csv", mimeType: "text/csv", buffer: Buffer.from(`Article;Libellé;Qté sortie;Reste\n${enDepot2.sku};Parfum;1;${enDepot2.quantite - 1}\n`) });
+await p.click("button:has-text('Aperçu')");
+await p.waitForSelector("text=reconnu", { timeout: 20000 }).catch(() => null);
+ok(await p.isVisible("text=reconnu"), "aperçu du relevé avant import");
+await p.selectOption("#col-sku", "0");
+await p.selectOption("#col-vendus", "2");
+await p.click("button:has-text('Importer le relevé')");
+await p.waitForSelector("form [role=status], form [role=alert]");
+ok((await sql`select count(*)::int n from ventes where source = 'depot'`)[0].n === nbDepot2 + 1 && (await stock(enDepot2.sku, 4)) === enDepot2.quantite - 1, "relevé aux colonnes libres importé : facturé et sorti du dépôt");
+
+// Invariant : chaque stock est égal à la somme de ses mouvements, après tout le parcours
+const ecarts = await sql`select s.variante_id from stocks s where s.quantite <> coalesce((select sum(m.quantite) from mouvements m where m.variante_id = s.variante_id and m.lieu_id = s.lieu_id), 0)`;
+ok(ecarts.length === 0, `stocks = somme des mouvements partout (${ecarts.length} écart)`);
+await p.goto(B + "/pilotage/fiabilite");
+ok(!(await p.isVisible("text=Stock différent de l'historique")), "fiabilité : aucun écart stock / mouvements");
+
 // 9. Rôle conseiller
 await login("conseil@gamalion.fr");
 ok(p.url().endsWith("/ventes"), "conseiller redirigé vers les ventes");

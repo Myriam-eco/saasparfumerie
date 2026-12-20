@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "@/lib/zod";
 import { db, schema } from "@/db";
 import { requirePermission } from "@/lib/guard";
@@ -104,6 +104,14 @@ export async function receptionner(_: FormState, fd: FormData): Promise<FormStat
         recu += q;
         await tx.update(schema.commandeAchatLignes).set({ quantiteRecue: l.quantiteRecue + q }).where(eq(schema.commandeAchatLignes.id, l.id));
         if (l.varianteId) {
+          // Produit acheté fini : le coût de revient devient le coût moyen pondéré (stock existant + quantité reçue)
+          const [v] = await tx.select().from(schema.variantes).where(eq(schema.variantes.id, l.varianteId));
+          if (v && v.provenance !== "fabrication" && l.prixUnitaireHt > 0) {
+            const [{ total }] = await tx.execute<{ total: number }>(sql`select coalesce(sum(quantite), 0)::int total from stocks where variante_id = ${l.varianteId}`);
+            const avant = Math.max(0, Number(total));
+            const cout = Math.round((avant * v.coutRevient + q * l.prixUnitaireHt) / (avant + q));
+            if (cout !== v.coutRevient) await tx.update(schema.variantes).set({ coutRevient: cout }).where(eq(schema.variantes.id, v.id));
+          }
           await appliquerMouvement(tx, { varianteId: l.varianteId, lieuId: c.lieuId, quantite: q, type: "achat", reference: c.numero, userId: user.id });
         } else if (l.composantId) {
           await appliquerMouvementComposant(tx, { composantId: l.composantId, lieuId: c.lieuId, quantite: q, type: "reception", reference: c.numero, userId: user.id });

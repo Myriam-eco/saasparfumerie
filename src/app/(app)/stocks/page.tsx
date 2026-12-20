@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { sql } from "drizzle-orm";
-import { ArrowLeftRight, History } from "lucide-react";
+import { ArrowLeftRight, History, ScanLine } from "lucide-react";
 import { db } from "@/db";
 import { requirePermission } from "@/lib/guard";
 import { can } from "@/lib/permissions";
@@ -53,6 +53,7 @@ export default async function StocksPage({ searchParams }: PageProps<"/stocks">)
         actions={
           <>
             <Link href="/stocks/mouvements" className="btn-secondaire"><History size={16} /> Mouvements</Link>
+            {can(user.role, "stocks_ajuster") && <Link href="/stocks/inventaire" className="btn-secondaire"><ScanLine size={16} /> Inventaire rapide</Link>}
             {can(user.role, "transferts") && <Link href="/transferts/nouveau" className="btn-primaire"><ArrowLeftRight size={16} /> Transférer</Link>}
           </>
         }

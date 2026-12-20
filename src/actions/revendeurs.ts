@@ -8,6 +8,7 @@ import { db, schema } from "@/db";
 import { requirePermission } from "@/lib/guard";
 import { envoyerEmail } from "@/lib/email";
 import { genererFacture } from "@/lib/pdf-facture";
+import { relancerFactureClient } from "@/lib/relance-factures";
 import { prochainNumeroFacture } from "@/lib/ventes";
 import { prochainNumero, sortieVente, stockDisponible } from "@/lib/stock";
 import { dateCourte, eur, htDepuisTtc } from "@/lib/format";
@@ -39,21 +40,11 @@ export async function envoyerFacture(_: FormState, fd: FormData): Promise<FormSt
 export async function relancerFacture(_: FormState, fd: FormData): Promise<FormState> {
   const user = await requirePermission("depots");
   const id = Number(fd.get("id"));
-  const f = await genererFacture(id).catch(() => null);
-  if (!f || f.vente.statut !== "a_payer") return { error: "Cette facture n'est pas en attente de paiement." };
-  if (!f.client?.email) return { error: "Le revendeur n'a pas d'e-mail sur sa fiche client." };
-  const echue = f.vente.echeance && f.vente.echeance < new Date().toISOString().slice(0, 10);
-  const r = await envoyerEmail({
-    a: f.client.email,
-    objet: `${echue ? "Relance" : "Rappel"} facture ${f.numero} · Maison Gamalion`,
-    texte: `Bonjour,\n\nSauf erreur de notre part, la facture ${f.numero} de ${eur(f.vente.totalTtc)} TTC${f.vente.echeance ? ` (échéance ${dateCourte(f.vente.echeance)})` : ""} reste à régler. Vous la trouverez ci-jointe.\n\nSi le règlement est déjà parti, merci de ne pas tenir compte de ce message.\n\nBien cordialement,\n${user.nom}\nMaison Gamalion`,
-    pieces: [{ nom: `${f.numero}.pdf`, contenu: f.octets, type: "application/pdf" }],
-  });
-  if (r.statut === "echec") return { error: `Échec de l'envoi : ${r.erreur}` };
-  await db.insert(schema.journal).values({ userId: user.id, action: "relance_facture", details: { venteId: id, numero: f.numero, statut: r.statut } });
+  const r = await relancerFactureClient(id, user.id, user.nom);
+  if (r.error) return { error: r.error };
   revalidatePath(`/ventes/${id}`);
   revalidatePath("/depots");
-  return { ok: r.statut === "envoye" ? `Relance envoyée à ${f.client.email}.` : MSG_SIMULE };
+  return { ok: r.ok === "envoye" ? `Relance envoyée à ${r.email}.` : MSG_SIMULE };
 }
 
 const Releve = z.object({

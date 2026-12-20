@@ -13,7 +13,8 @@ import { composantsAvecStock, recettesAvecCout } from "./queries";
 
 export const metadata: Metadata = { title: "Production et lots" };
 
-export default async function ProductionPage() {
+export default async function ProductionPage({ searchParams }: PageProps<"/production">) {
+  const sp = (await searchParams) as Record<string, string | undefined>;
   const user = await requirePermission("production");
   const marges = can(user.role, "voir_marges");
   const [lots, recettes, composants, lieux, fournisseurs] = await Promise.all([
@@ -52,6 +53,8 @@ export default async function ProductionPage() {
       <div className="grid gap-6 xl:grid-cols-5">
         <Carte titre="Nouvelle fabrication" className="h-fit xl:col-span-2">
           <FormulaireFabrication
+            varianteDefaut={Number(sp.variante) || null}
+            quantiteDefaut={Number(sp.quantite) || null}
             produits={recettes.map((r) => ({ id: r.variante_id, label: `${r.produit} · ${r.format}`, lignes: r.lignes ?? [], coutActuel: r.cout_revient }))}
             stocks={Object.fromEntries(composants.map((c) => [c.id, c.stocks ?? {}]))}
             lieux={lieuxProd.map((l) => ({ id: l.id, nom: l.nom }))}

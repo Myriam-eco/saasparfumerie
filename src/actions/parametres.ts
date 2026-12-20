@@ -6,6 +6,7 @@ import { eq } from "drizzle-orm";
 import { z } from "@/lib/zod";
 import { db, schema } from "@/db";
 import { requirePermission } from "@/lib/guard";
+import { tachesQuotidiennes } from "@/lib/taches";
 
 export type FormState = { error?: string; ok?: string } | undefined;
 
@@ -65,4 +66,13 @@ export async function enregistrerMembre(_: FormState, fd: FormData): Promise<For
   }
   revalidatePath("/parametres");
   return { ok: id ? "Compte enregistré." : `Compte créé pour ${p.data.nom}.` };
+}
+
+/** Lance tout de suite les tâches automatiques du jour (sinon lancées chaque jour par l'hébergeur). */
+export async function lancerTaches(): Promise<FormState> {
+  const user = await requirePermission("parametres");
+  const bilan = await tachesQuotidiennes(user.id);
+  revalidatePath("/", "layout");
+  const erreurs = bilan.lignes.flatMap((l) => l.erreurs);
+  return erreurs.length ? { error: `Terminé avec ${erreurs.length} point(s) à vérifier : ${erreurs.slice(0, 3).join(" ; ")}` } : { ok: "Tâches exécutées." };
 }

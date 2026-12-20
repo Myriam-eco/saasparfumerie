@@ -5,7 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { creerVente } from "@/actions/ventes";
 import { CANAL_LABELS, MOYENS_PAIEMENT, eur } from "@/lib/format";
 
-type Variante = { id: number; label: string; sku: string; prixTtc: number; prixRevendeurHt: number | null };
+type Variante = { id: number; label: string; sku: string; ean?: string | null; prixTtc: number; prixRevendeurHt: number | null };
 type Ligne = { cle: number; varianteId: number | null; quantite: number; prix: number; remise: number };
 
 export function FormulaireVente(props: {
@@ -25,6 +25,8 @@ export function FormulaireVente(props: {
   const [notes, setNotes] = useState("");
   const [lignes, setLignes] = useState<Ligne[]>([{ cle: 1, varianteId: null, quantite: 1, prix: 0, remise: 0 }]);
   const [recherche, setRecherche] = useState("");
+  const [code, setCode] = useState("");
+  const [scanInfo, setScanInfo] = useState<string | null>(null);
 
   const parId = useMemo(() => new Map(props.variantes.map((v) => [v.id, v])), [props.variantes]);
   const prixPour = (v: Variante) => (canal === "revendeur" && v.prixRevendeurHt ? Math.round(v.prixRevendeurHt * 1.2) : v.prixTtc);
@@ -40,6 +42,22 @@ export function FormulaireVente(props: {
       const v = l.varianteId ? parId.get(l.varianteId) : null;
       return v ? { ...l, prix: c === "revendeur" && v.prixRevendeurHt ? Math.round(v.prixRevendeurHt * 1.2) : v.prixTtc } : l;
     }));
+  };
+  /** Lecture d'un code-barres (douchette) ou saisie d'un SKU : ajoute l'article, ou +1 s'il est déjà dans la vente. */
+  const scanner = () => {
+    const c = code.trim().toUpperCase();
+    if (!c) return;
+    const v = props.variantes.find((x) => x.sku.toUpperCase() === c || x.ean === c);
+    setCode("");
+    if (!v) { setScanInfo(`Code inconnu : ${c}`); return; }
+    setScanInfo(`${v.label} ajouté`);
+    setLignes((ls) => {
+      const deja = ls.find((l) => l.varianteId === v.id);
+      if (deja) return ls.map((l) => (l === deja ? { ...l, quantite: l.quantite + 1 } : l));
+      const vide = ls.find((l) => !l.varianteId);
+      const nouvelle = { cle: Date.now(), varianteId: v.id, quantite: 1, prix: prixPour(v), remise: 0 };
+      return vide ? ls.map((l) => (l === vide ? { ...nouvelle, cle: l.cle } : l)) : [...ls, nouvelle];
+    });
   };
   const maj = (cle: number, patch: Partial<Ligne>) => setLignes((ls) => ls.map((l) => (l.cle === cle ? { ...l, ...patch } : l)));
   const filtrees = recherche
@@ -57,8 +75,16 @@ export function FormulaireVente(props: {
       <section className="carte p-5 lg:col-span-2">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-xl">Articles</h2>
-          <input type="search" placeholder="Filtrer les articles…" value={recherche} onChange={(e) => setRecherche(e.target.value)} className="champ w-56 rounded-full" />
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              placeholder="Scanner ou taper un code" aria-label="Scanner un code-barres ou un SKU" value={code} autoFocus
+              onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); scanner(); } }}
+              className="champ w-56 rounded-full"
+            />
+            <input type="search" placeholder="Filtrer les articles…" value={recherche} onChange={(e) => setRecherche(e.target.value)} className="champ w-48 rounded-full" />
+          </div>
         </div>
+        {scanInfo && <p className="mb-3 text-xs text-gris" aria-live="polite">{scanInfo}</p>}
         <div className="space-y-3">
           {lignes.map((l) => {
             const dispo = l.varianteId ? props.stock[`${l.varianteId}:${lieuId}`] ?? 0 : null;

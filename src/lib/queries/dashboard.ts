@@ -134,3 +134,28 @@ export async function enAttente() {
     aRelancer: Number(x.a_relancer), composants: Number(x.composants), facturesFournisseurs: Number(x.factures_fournisseurs),
   };
 }
+
+/** Ce qui est à lancer : réassorts dus sous 7 jours, devis envoyés en attente de réponse, brouillons de commandes à envoyer. */
+export async function aLancer() {
+  const [reassorts, [x]] = await Promise.all([
+    db.execute<{ id: number; client: string; article: string; quantite: number; prochaine: string; automatique: boolean }>(sql`
+      select r.id, c.nom client, p.nom || ' · ' || v.format article, r.quantite, r.prochaine_date::text prochaine, r.automatique
+      from reassorts r join clients c on c.id = r.client_id join variantes v on v.id = r.variante_id join produits p on p.id = v.produit_id
+      where r.actif and r.prochaine_date <= current_date + 7 order by r.prochaine_date limit 6`),
+    db.execute<{ devis: number; devis_montant: number; brouillons: number }>(sql`
+      select (select count(*) from devis where statut = 'envoye')::int devis,
+        (select coalesce(sum(total_ht), 0) from devis where statut = 'envoye')::int devis_montant,
+        (select count(*) from commandes_achat where statut = 'brouillon')::int brouillons`),
+  ]);
+  return { reassorts, ...x };
+}
+
+/** Derniers mouvements de stock des lieux visibles : ventes, réceptions, fabrications, transferts, inventaires. */
+export async function derniersMouvements(lieuIds: number[]) {
+  if (!lieuIds.length) return [];
+  return db.execute<{ id: number; date: string; type: string; quantite: number; article: string; lieu: string; reference: string | null }>(sql`
+    select m.id, m.date, m.type, m.quantite, p.nom || ' · ' || v.format article, l.nom lieu, m.reference
+    from mouvements m join variantes v on v.id = m.variante_id join produits p on p.id = v.produit_id join lieux l on l.id = m.lieu_id
+    where m.lieu_id in ${sql`(${sql.join(lieuIds.map((i) => sql`${i}`), sql`, `)})`} and m.type <> 'echantillon' and m.quantite <> 0
+    order by m.date desc, m.id desc limit 8`);
+}

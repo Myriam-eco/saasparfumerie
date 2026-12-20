@@ -112,3 +112,37 @@ export async function annulerTransfert(fd: FormData) {
   });
   revalidatePath("/", "layout");
 }
+
+const InventaireLot = z.object({
+  lieuId: z.number().int().positive(),
+  lignes: z.array(z.object({ varianteId: z.number().int().positive(), compte: z.number().int().min(0).max(100000) })).min(1, { error: "Saisissez ou scannez au moins un article compté." }),
+});
+
+/**
+ * Inventaire en lot : toutes les quantités comptées d'un lieu sont appliquées en une seule fois (tout ou rien).
+ * Chaque article compté reçoit un mouvement « inventaire », même sans écart, pour dater le dernier comptage.
+ */
+export async function inventaireLot(_: FormState, fd: FormData): Promise<FormState> {
+  const user = await requirePermission("stocks_ajuster");
+  let d: z.infer<typeof InventaireLot>;
+  try {
+    d = InventaireLot.parse(JSON.parse(String(fd.get("payload"))));
+  } catch (e) {
+    return { error: e instanceof z.ZodError ? e.issues[0].message : "Formulaire invalide." };
+  }
+  if (!voitTousLesLieux(user.role) && !user.lieuIds.includes(d.lieuId)) return { error: "Vous n'avez pas accès à ce lieu." };
+  let ecarts = 0, unites = 0;
+  const reference = `INV-${new Date().toISOString().slice(0, 10)}`;
+  await db.transaction(async (tx) => {
+    const actuels = await stockDisponible(tx, d.lieuId, d.lignes.map((l) => l.varianteId));
+    for (const l of d.lignes) {
+      const delta = l.compte - (actuels.get(l.varianteId) ?? 0);
+      if (delta !== 0) { ecarts++; unites += Math.abs(delta); }
+      if (delta === 0) await tx.insert(schema.mouvements).values({ varianteId: l.varianteId, lieuId: d.lieuId, quantite: 0, type: "inventaire", reference, motif: "Inventaire en lot : sans écart", userId: user.id });
+      else await appliquerMouvement(tx, { varianteId: l.varianteId, lieuId: d.lieuId, quantite: delta, type: "inventaire", reference, motif: "Inventaire en lot", userId: user.id });
+    }
+    await tx.insert(schema.journal).values({ userId: user.id, action: "inventaire_lot", details: { lieuId: d.lieuId, articles: d.lignes.length, ecarts, unites } });
+  });
+  revalidatePath("/", "layout");
+  return { ok: `${d.lignes.length} article(s) inventorié(s) : ${ecarts ? `${ecarts} écart(s) corrigé(s) (${unites} unité(s))` : "aucun écart"}.` };
+}
