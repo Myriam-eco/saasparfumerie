@@ -42,6 +42,16 @@ Cahier des charges : [Claude Doc](https://claude.ai/artifact/46TCVegH8EdY9je5bKX
 | Relevés des revendeurs | Import CSV ou Excel (.xlsx) des ventes et du stock restant des revendeurs sans connexion directe ; pour un dépôt-vente, facturation et sortie du stock du dépôt, avec signalement des écarts de stock |
 | Salons et événements | Calendrier, budget et coût réel, contacts pris sur place (ils rejoignent les clients ou le suivi des partenaires), conversion, coût par client acquis, ventes sur place et commandes des contacts ensuite |
 
+## Automatismes et saisie rapide
+
+| Module | Contenu |
+| --- | --- |
+| Accueil | Chiffres du jour, du mois et de l'année, filtre par point de vente, actions rapides selon le rôle, points à traiter, « À lancer » (bons de commande et fabrications proposés, réassorts dus sous 7 jours avec lancement en un clic), « En attente » (devis envoyés, bons à envoyer, commandes fournisseurs en cours, factures à encaisser, transferts), derniers mouvements de stock |
+| À commander et à fabriquer | Propositions calculées à partir des ventes des 90 derniers jours, des stocks, des seuils et des commandes déjà passées (brouillons compris, donc jamais de doublon) : un bon de commande par fournisseur habituel, prêt à vérifier et envoyer ; fabrications à lancer avec contrôle des composants, formulaire de fabrication prérempli |
+| Tâches automatiques | Chaque jour (`GET /api/cron/quotidien`, ou « Lancer maintenant » dans Paramètres > Automatismes) : relances fournisseurs, devis échus passés en expirés, réassorts marqués « automatique » commandés, facturés et sortis du stock, relance des factures clients échues (3 au plus, tous les 7 jours), rattrapage des commandes Shopify, synthèse du mois le 1er. Chaque tâche est indépendante et rejouable sans doublon |
+| Saisie rapide | Recherche globale Ctrl+K (articles, codes-barres, clients, factures, devis, fournisseurs, commandes, lots, et actions) ; scan de code-barres ou SKU dans la vente (un scan = +1) ; inventaire en lot par lieu, gamme ou références suivies, au scan ou à la saisie, appliqué en une transaction ; import des relevés revendeurs avec aperçu et choix des colonnes |
+| Cohérence | Toute écriture de stock passe par un mouvement dans la même transaction que la vente, la réception, la fabrication, le transfert ou le relevé ; la réception d'un produit revendu met à jour son coût de revient au coût moyen pondéré. Les tests de bout en bout vérifient qu'à la fin du parcours chaque stock est égal à la somme de ses mouvements |
+
 ### Configuration des connexions (variables d'environnement)
 
 | Variable | Rôle |
@@ -50,7 +60,7 @@ Cahier des charges : [Claude Doc](https://claude.ai/artifact/46TCVegH8EdY9je5bKX
 | `SHOPIFY_WEBHOOK_SECRET` | Secret de signature des webhooks de commandes, à déclarer vers `/api/webhooks/shopify` |
 | `SMTP_URL`, `MAIL_FROM`, `MAIL_REPLY_TO` | Envoi des bons de commande, relances et factures (ex. `smtps://utilisateur:motdepasse@smtp.exemple.fr:465`). Sans SMTP, l'envoi est simulé et tracé (démo) |
 | `APP_URL` | Adresse publique de l'application, pour les liens envoyés aux fournisseurs |
-| `CRON_SECRET` | Active les tâches automatiques, appelées avec `Authorization: Bearer <CRON_SECRET>` : relances fournisseurs chaque jour (`GET /api/cron/relances`) et synthèse du mois aux dirigeants le 1er du mois (`GET /api/cron/synthese`) |
+| `CRON_SECRET` | Active les tâches automatiques, appelées avec `Authorization: Bearer <CRON_SECRET>` : toutes les tâches quotidiennes (`GET /api/cron/quotidien`, à appeler une fois par jour ; il remplace `/api/cron/relances`) et synthèse du mois aux dirigeants le 1er du mois (`GET /api/cron/synthese`) |
 
 Règles métier intégrées : 2 échantillons de 2 ml sortent du stock à chaque parfum vendu ; un coffret à composer consomme ses flacons ; une remise de plus de 10 % par un conseiller est refusée ; chaque annulation, ajustement ou changement de prix est journalisé.
 

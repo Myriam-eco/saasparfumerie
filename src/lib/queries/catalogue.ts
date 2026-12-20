@@ -6,7 +6,7 @@ import { db, schema } from "@/db";
 export async function optionsVariantes() {
   const rows = await db
     .select({
-      id: schema.variantes.id, sku: schema.variantes.sku, format: schema.variantes.format, prixTtc: schema.variantes.prixTtc,
+      id: schema.variantes.id, sku: schema.variantes.sku, ean: schema.variantes.ean, format: schema.variantes.format, prixTtc: schema.variantes.prixTtc,
       prixRevendeurHt: schema.variantes.prixRevendeurHt, coutRevient: schema.variantes.coutRevient, produit: schema.produits.nom, gamme: schema.gammes.nom,
     })
     .from(schema.variantes)

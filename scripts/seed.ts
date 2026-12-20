@@ -226,7 +226,10 @@ async function main() {
     { nom: "Cartonnage étuis certifiés (exemple)", categorie: "Étuis et coffrets", ville: "Île-de-France", delaiJours: 21, conditionsPaiement: "30 jours", email: "devis@etuis-exemple.fr" },
     { nom: "Conditionneur sous-traitant (exemple)", categorie: "Conditionnement", ville: "Grasse", delaiJours: 15, conditionsPaiement: "À réception", email: "prod@conditionnement-exemple.fr" },
     { nom: "Transporteur (exemple)", categorie: "Logistique", ville: "Île-de-France", delaiJours: 2, conditionsPaiement: "Prélèvement mensuel" },
+    { nom: "Grossiste diffuseurs et parfums d'ambiance (exemple)", categorie: "Produits finis (négoce)", ville: "Lyon", delaiJours: 10, conditionsPaiement: "30 jours", email: "commandes@ambiance-exemple.fr" },
   ]).returning();
+  // Diffuseurs, recharges et bâtonnets : achetés finis chez le grossiste
+  await db.execute(sql`update variantes set fournisseur_id = ${fournisseursRows[6].id} where provenance = 'negoce'`);
 
   // ---------- Ventes simulées depuis l'ouverture ----------
   console.log("Simulation des ventes…");
@@ -581,7 +584,7 @@ async function main() {
     await db.insert(schema.devisLignes).values(lignes.map((l) => ({ devisId: dv.id, ...l })));
   }
   await db.insert(schema.reassorts).values([
-    { clientId: hotelsActifs[0].id, varianteId: parSku.get("GAM-REC-1-120")!.id, quantite: 8, prixUnitaireHt: prixHt("GAM-REC-1-120"), frequenceJours: 30, prochaineDate: ilYa(2) },
+    { clientId: hotelsActifs[0].id, varianteId: parSku.get("GAM-REC-1-120")!.id, quantite: 8, prixUnitaireHt: prixHt("GAM-REC-1-120"), frequenceJours: 30, prochaineDate: ilYa(2), automatique: true },
     { clientId: hotelsActifs[1].id, varianteId: parSku.get("GAM-REC-2-120")!.id, quantite: 4, prixUnitaireHt: prixHt("GAM-REC-2-120"), frequenceJours: 30, prochaineDate: ilYa(-5) },
     { clientId: hotelsActifs[2].id, varianteId: parSku.get("GAM-REC-1-120")!.id, quantite: 6, prixUnitaireHt: prixHt("GAM-REC-1-120"), frequenceJours: 45, prochaineDate: ilYa(-20) },
     { clientId: revendeursRows[1].id, varianteId: parSku.get("GAM-HDO-100")!.id, quantite: 3, prixUnitaireHt: prixHt("GAM-HDO-100"), frequenceJours: 60, prochaineDate: ilYa(-12) },

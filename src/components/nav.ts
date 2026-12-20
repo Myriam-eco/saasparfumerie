@@ -36,6 +36,7 @@ export const NAV: { titre: string; items: NavItem[] }[] = [
     items: [
       { href: "/stocks", label: "Stocks", icon: "Boxes", permission: "stocks_voir" },
       { href: "/transferts", label: "Transferts", icon: "ArrowLeftRight", permission: "transferts" },
+      { href: "/approvisionnement", label: "À commander et fabriquer", icon: "ClipboardList", permission: "achats" },
       { href: "/production", label: "Production et lots", icon: "FlaskConical", permission: "production" },
       { href: "/achats", label: "Achats", icon: "ShoppingBag", permission: "achats" },
       { href: "/fournisseurs", label: "Fournisseurs", icon: "Truck", permission: "fournisseurs" },

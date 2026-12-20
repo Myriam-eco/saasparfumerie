@@ -8,7 +8,7 @@ import { db, schema } from "@/db";
 import { requirePermission } from "@/lib/guard";
 import { envoyerEmail } from "@/lib/email";
 import { eur, parseEuros } from "@/lib/format";
-import { creerCommandeB2b, genererDevisPdf, lieuExpedition, prochainNumeroDevis } from "@/lib/b2b";
+import { creerCommandeB2b, genererDevisPdf, genererReassortTx, lieuExpedition, prochainNumeroDevis } from "@/lib/b2b";
 
 export type FormState = { error?: string; ok?: string } | undefined;
 
@@ -124,7 +124,7 @@ export async function creerReassort(_: FormState, fd: FormData): Promise<FormSta
     const [v] = await db.select().from(schema.variantes).where(eq(schema.variantes.id, p.data.varianteId));
     prix = v?.prixRevendeurHt ?? Math.round((v?.prixTtc ?? 0) / 1.2);
   }
-  await db.insert(schema.reassorts).values({ ...p.data, prixUnitaireHt: prix });
+  await db.insert(schema.reassorts).values({ ...p.data, prixUnitaireHt: prix, automatique: fd.get("automatique") === "on" });
   revalidatePath("/hotels", "layout");
   return { ok: "Réassort programmé." };
 }
@@ -132,25 +132,19 @@ export async function creerReassort(_: FormState, fd: FormData): Promise<FormSta
 /** Génère la commande du réassort (facture et sortie de stock) et programme le suivant. */
 export async function genererReassort(_: FormState, fd: FormData): Promise<FormState> {
   const user = await requirePermission("b2b");
-  const id = Number(fd.get("id"));
-  const lieuId = await lieuExpedition();
-  if (!lieuId) return { error: "Aucun lieu d'expédition." };
-  let numero = "";
   try {
-    await db.transaction(async (tx) => {
-      const [r] = await tx.select({ r: schema.reassorts, type: schema.clients.type }).from(schema.reassorts).innerJoin(schema.clients, eq(schema.clients.id, schema.reassorts.clientId)).where(eq(schema.reassorts.id, id)).for("update");
-      if (!r || !r.r.actif) throw new Error("Réassort introuvable.");
-      const v = await creerCommandeB2b(tx, { clientId: r.r.clientId, canal: canalPour(r.type), lieuId, lignes: [{ varianteId: r.r.varianteId, quantite: r.r.quantite, prixUnitaireHt: r.r.prixUnitaireHt }], userId: user.id, notes: "Réassort programmé" });
-      numero = v.numero;
-      const base = new Date(Math.max(Date.now(), new Date(r.r.prochaineDate).getTime()));
-      await tx.update(schema.reassorts).set({ prochaineDate: new Date(base.getTime() + r.r.frequenceJours * 864e5).toISOString().slice(0, 10) }).where(eq(schema.reassorts.id, id));
-      await tx.insert(schema.activitesPartenaires).values({ clientId: r.r.clientId, type: "Réassort", note: `Réassort livré : commande ${v.numero}`, userId: user.id });
-    });
+    const v = await genererReassortTx(Number(fd.get("id")), user.id);
+    revalidatePath("/", "layout");
+    return { ok: `Commande ${v.numero} créée et facturée.` };
   } catch (e) {
     return { error: e instanceof Error ? e.message : "Erreur." };
   }
-  revalidatePath("/", "layout");
-  return { ok: `Commande ${numero} créée et facturée.` };
+}
+
+export async function basculerAutomatique(fd: FormData) {
+  await requirePermission("b2b");
+  await db.update(schema.reassorts).set({ automatique: fd.get("automatique") === "1" }).where(eq(schema.reassorts.id, Number(fd.get("id"))));
+  revalidatePath("/hotels", "layout");
 }
 
 export async function arreterReassort(fd: FormData) {

@@ -9,7 +9,7 @@ import { shopifyConfig, shopifyConfigure } from "@/lib/shopify";
 import { lireReglage } from "@/lib/reglages";
 import { dateHeure, num } from "@/lib/format";
 import { Carte, PageHeader, Pastille, Vide } from "@/components/ui";
-import { envoyerStockShopify, importerCsvCaisse, importerReleveRevendeur, importerShopify, lierCatalogueShopify } from "@/actions/connexions";
+import { envoyerStockShopify, importerCsvCaisse, apercuReleve, importerReleveRevendeur, importerShopify, lierCatalogueShopify } from "@/actions/connexions";
 import { BoutonAction, ImportCsv, ImportReleve } from "./actions-client";
 
 export const metadata: Metadata = { title: "Shopify et caisse" };
@@ -89,7 +89,7 @@ export default async function ConnexionsPage() {
             Les colonnes sont reconnues par leur nom (sku ou ean, vendus, stock restant). Les ventes déclarées alimentent le pilotage des références ; pour un dépôt-vente, l&apos;import peut aussi
             facturer et signale tout écart entre le stock déclaré et le stock attendu. Réimporter la même période remplace les chiffres précédents.
           </p>
-          <ImportReleve action={importerReleveRevendeur} revendeurs={revendeurs} debut={iso(debutMois)} fin={iso(finMois)} />
+          <ImportReleve action={importerReleveRevendeur} apercuAction={apercuReleve} revendeurs={revendeurs} debut={iso(debutMois)} fin={iso(finMois)} />
         </div>
       </Carte>
       <Carte titre="Journal des synchronisations" padding={false} className="mt-6">

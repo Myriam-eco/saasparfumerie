@@ -99,6 +99,8 @@ export const variantes = pgTable("variantes", {
   pilote: boolean("pilote").notNull().default(false),
   /** Couverture de stock visée, en jours de ventes (sert au calcul du besoin de réapprovisionnement) */
   couvertureCibleJours: integer("couverture_cible_jours").notNull().default(60),
+  /** Fournisseur habituel d'un produit acheté fini (négoce) : sert à préparer les bons de commande */
+  fournisseurId: integer("fournisseur_id"),
 });
 
 // Composition d'un coffret ou d'un kit.
@@ -187,6 +189,9 @@ export const ventes = pgTable("ventes", {
   numeroFacture: varchar("numero_facture", { length: 20 }).unique(),
   echeance: date("echeance"),
   notes: text("notes"),
+  /** Relances automatiques des factures échues */
+  nbRelances: integer("nb_relances").notNull().default(0),
+  derniereRelance: timestamp("derniere_relance", { withTimezone: true }),
 }, (t) => [index("ventes_date_idx").on(t.date), uniqueIndex("ventes_ref_externe_idx").on(t.refExterne)]);
 
 export const venteLignes = pgTable("vente_lignes", {
@@ -420,6 +425,8 @@ export const reassorts = pgTable("reassorts", {
   frequenceJours: integer("frequence_jours").notNull().default(30),
   prochaineDate: date("prochaine_date").notNull(),
   actif: boolean("actif").notNull().default(true),
+  /** Commande générée et facturée automatiquement à la date prévue (tâche quotidienne) */
+  automatique: boolean("automatique").notNull().default(false),
 });
 
 /** Ventes déclarées par un revendeur sans connexion directe (sell-out), importées par fichier. */

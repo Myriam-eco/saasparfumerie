@@ -22,14 +22,23 @@ const entier = (s: string | undefined) => {
 
 export type LigneReleve = { varianteId: number; sku: string; vendus: number; stock: number | null };
 
-/** Analyse le tableau du revendeur : repère les colonnes par leur nom, rapproche les articles par SKU ou EAN. */
-export function analyserReleve(tableau: string[][], catalogue: { id: number; sku: string; ean: string | null }[]) {
-  const erreurs: string[] = [];
-  const debut = tableau.findIndex((l) => l.some((c) => Object.values(ALIAS).flat().includes(normaliser(c))));
-  if (debut < 0) return { lignes: [], erreurs: ["En-têtes introuvables : il faut au moins une colonne « sku » (ou « ean ») et une colonne « vendus »."], inconnus: [] };
-  const entetes = tableau[debut].map(normaliser);
+export type Correspondance = { entete: number; sku: number; ean: number; vendus: number; stock: number };
+
+/** Repère la ligne d'en-têtes et les colonnes utiles d'après leur nom (-1 si absente). */
+export function detecterColonnes(tableau: string[][]): Correspondance | null {
+  const entete = tableau.findIndex((l) => l.some((c) => Object.values(ALIAS).flat().includes(normaliser(c))));
+  if (entete < 0) return null;
+  const entetes = tableau[entete].map(normaliser);
   const col = (k: string) => entetes.findIndex((e) => ALIAS[k].includes(e));
-  const iSku = col("sku"), iEan = col("ean"), iVendus = col("vendus"), iStock = col("stock");
+  return { entete, sku: col("sku"), ean: col("ean"), vendus: col("vendus"), stock: col("stock") };
+}
+
+/** Analyse le tableau du revendeur : colonnes repérées par leur nom ou choisies à l'aperçu, articles rapprochés par SKU ou EAN. */
+export function analyserReleve(tableau: string[][], catalogue: { id: number; sku: string; ean: string | null }[], choix?: Correspondance | null) {
+  const erreurs: string[] = [];
+  const c = choix ?? detecterColonnes(tableau);
+  if (!c) return { lignes: [], erreurs: ["En-têtes introuvables : il faut au moins une colonne « sku » (ou « ean ») et une colonne « vendus »."], inconnus: [] };
+  const { entete: debut, sku: iSku, ean: iEan, vendus: iVendus, stock: iStock } = c;
   if ((iSku < 0 && iEan < 0) || iVendus < 0) return { lignes: [], erreurs: ["Colonnes « sku » (ou « ean ») et « vendus » obligatoires."], inconnus: [] };
   const parSku = new Map(catalogue.map((v) => [v.sku.toUpperCase(), v]));
   const parEan = new Map(catalogue.filter((v) => v.ean).map((v) => [v.ean!, v]));

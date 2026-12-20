@@ -4,12 +4,12 @@ import { revalidatePath } from "next/cache";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requirePermission } from "@/lib/guard";
-import { commandesDepuis, envoyerStock, lierCatalogue } from "@/lib/shopify";
-import { importerVente, type ResultatImport, type VenteExterne } from "@/lib/ventes";
+import { envoyerStock, lierCatalogue } from "@/lib/shopify";
+import { importerLot, rattrapageShopify, resumeImport } from "@/lib/synchro";
 import { analyserCsvCaisse } from "@/lib/csv-caisse";
-import { ecrireReglage, journaliserSync, lireReglage } from "@/lib/reglages";
+import { journaliserSync } from "@/lib/reglages";
 import { lireTableau } from "@/lib/tableur";
-import { analyserReleve } from "@/lib/sellout";
+import { analyserReleve, detecterColonnes, type Correspondance } from "@/lib/sellout";
 import { prochainNumero, sortieVente, stockDisponible } from "@/lib/stock";
 import { prochainNumeroFacture } from "@/lib/ventes";
 import { htDepuisTtc } from "@/lib/format";
@@ -25,50 +25,18 @@ export type RapportImport = {
   erreurs?: string[];
 };
 
-async function importerLot(ventes: VenteExterne[], userId: number) {
-  const r: Required<Pick<RapportImport, "creees" | "doublons" | "annulees" | "ignorees" | "skusInconnus" | "erreurs">> = {
-    creees: 0, doublons: 0, annulees: 0, ignorees: 0, skusInconnus: [], erreurs: [],
-  };
-  for (const v of ventes) {
-    let res: ResultatImport;
-    try {
-      res = await importerVente(v, userId);
-    } catch (e) {
-      r.erreurs.push(`${v.ref} : ${e instanceof Error ? e.message : "erreur"}`);
-      continue;
-    }
-    if (res.resultat === "creee") r.creees++;
-    else if (res.resultat === "doublon") r.doublons++;
-    else if (res.resultat === "annulee") r.annulees++;
-    else r.ignorees++;
-    r.skusInconnus.push(...res.skusInconnus);
-  }
-  r.skusInconnus = [...new Set(r.skusInconnus)];
-  return r;
-}
-
-const resume = (r: Omit<RapportImport, "error" | "ok">) =>
-  `${r.creees} vente(s) créée(s), ${r.doublons} déjà connue(s), ${r.annulees} annulée(s), ${r.ignorees} ignorée(s)` +
-  (r.skusInconnus?.length ? `. SKU inconnus : ${r.skusInconnus.join(", ")}` : "");
+const resume = resumeImport;
 
 /** Importe les commandes Shopify modifiées depuis la dernière synchronisation (rattrapage si un webhook a été manqué). */
 export async function importerShopify(): Promise<RapportImport> {
   const user = await requirePermission("integrations");
-  const derniere = await lireReglage<string | null>("shopify.derniere_sync", null);
-  const depuis = derniere ? new Date(new Date(derniere).getTime() - 3600_000) : new Date(Date.now() - 30 * 86400_000);
-  const debut = new Date();
   try {
-    const ventes = await commandesDepuis(depuis);
-    const r = await importerLot(ventes, user.id);
-    await ecrireReglage("shopify.derniere_sync", debut.toISOString());
-    await journaliserSync({ source: "shopify", operation: "import des commandes", statut: r.erreurs.length || r.skusInconnus.length ? "partiel" : "ok", resume: resume(r), details: r, userId: user.id });
+    const r = await rattrapageShopify(user.id);
     revalidatePath("/", "layout");
-    return { ...r, ok: `${ventes.length} commande(s) lue(s) dans Shopify.` };
+    return { ...r, ok: `${r.lues} commande(s) lue(s) dans Shopify.` };
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "Erreur inconnue.";
-    await journaliserSync({ source: "shopify", operation: "import des commandes", statut: "erreur", resume: msg, userId: user.id });
     revalidatePath("/connexions");
-    return { error: msg };
+    return { error: e instanceof Error ? e.message : "Erreur inconnue." };
   }
 }
 
@@ -153,7 +121,9 @@ export async function importerReleveRevendeur(_: RapportImport | undefined, fd: 
     return { error: e instanceof Error ? e.message : "Fichier illisible." };
   }
   const catalogue = await db.select({ id: schema.variantes.id, sku: schema.variantes.sku, ean: schema.variantes.ean }).from(schema.variantes);
-  const a = analyserReleve(tableau, catalogue);
+  let choix: Correspondance | null = null;
+  try { choix = fd.get("correspondance") ? JSON.parse(String(fd.get("correspondance"))) as Correspondance : null; } catch { choix = null; }
+  const a = analyserReleve(tableau, catalogue, choix);
   if (!a.lignes.length) return { error: a.erreurs[0] ?? "Aucun article reconnu dans ce fichier.", skusInconnus: a.inconnus, erreurs: a.erreurs };
 
   const [depot] = await db.select().from(schema.lieux).where(and(eq(schema.lieux.clientId, clientId), eq(schema.lieux.type, "depot_revendeur")));
@@ -201,4 +171,25 @@ export async function importerReleveRevendeur(_: RapportImport | undefined, fd: 
   await journaliserSync({ source: "revendeur", operation: `relevé ${client.nom} (${fichier.name})`, statut: a.inconnus.length || infos.length ? "partiel" : "ok", resume: ok, details: { inconnus: a.inconnus, infos }, userId: user.id });
   revalidatePath("/", "layout");
   return { ok, skusInconnus: a.inconnus, erreurs: infos };
+}
+
+export type Apercu = { error?: string; entetes?: string[]; exemples?: string[][]; correspondance?: Correspondance; reconnus?: number; inconnus?: string[]; nom?: string };
+
+/** Aperçu d'un relevé avant import : colonnes repérées (modifiables), premières lignes, articles reconnus. Rien n'est enregistré. */
+export async function apercuReleve(_: Apercu | undefined, fd: FormData): Promise<Apercu> {
+  await requirePermission("integrations");
+  const fichier = fd.get("fichier");
+  if (!(fichier instanceof File) || fichier.size === 0) return { error: "Choisissez d'abord le fichier du revendeur." };
+  if (fichier.size > 5 * 1024 * 1024) return { error: "Fichier trop volumineux (5 Mo maximum)." };
+  let tableau: string[][];
+  try {
+    tableau = lireTableau(Buffer.from(await fichier.arrayBuffer()), fichier.name);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Fichier illisible." };
+  }
+  if (!tableau.length) return { error: "Le fichier est vide." };
+  const c = detecterColonnes(tableau) ?? { entete: 0, sku: -1, ean: -1, vendus: -1, stock: -1 };
+  const catalogue = await db.select({ id: schema.variantes.id, sku: schema.variantes.sku, ean: schema.variantes.ean }).from(schema.variantes);
+  const a = analyserReleve(tableau, catalogue, c);
+  return { entetes: tableau[c.entete], exemples: tableau.slice(c.entete + 1, c.entete + 6), correspondance: c, reconnus: a.lignes.length, inconnus: a.inconnus, nom: fichier.name };
 }

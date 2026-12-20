@@ -5,24 +5,26 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
   LayoutDashboard, Receipt, Users, Sparkles, Boxes, ArrowLeftRight, ShoppingBag, Truck, Settings, LogOut, Menu, X,
-  Landmark, Wallet, Store, FlaskConical, Plug, Gauge, CalendarRange, ShieldCheck, Hotel, Handshake, CalendarDays,
+  Landmark, Wallet, Store, FlaskConical, Plug, Gauge, CalendarRange, ClipboardList, ScanLine, ShieldCheck, Hotel, Handshake, CalendarDays,
 } from "lucide-react";
 import type { NavItem } from "./nav";
 import { logout } from "@/actions/auth";
+import { RechercheGlobale, type Raccourci } from "./recherche-globale";
 
-const ICONS = { LayoutDashboard, Receipt, Users, Sparkles, Boxes, ArrowLeftRight, ShoppingBag, Truck, Settings, Landmark, Wallet, Store, FlaskConical, Plug, Gauge, CalendarRange, ShieldCheck, Hotel, Handshake, CalendarDays } as const;
+const ICONS = { LayoutDashboard, Receipt, Users, Sparkles, Boxes, ArrowLeftRight, ShoppingBag, Truck, Settings, Landmark, Wallet, Store, FlaskConical, Plug, Gauge, CalendarRange, ClipboardList, ScanLine, ShieldCheck, Hotel, Handshake, CalendarDays } as const;
 
 type Props = {
   sections: { titre: string; items: NavItem[] }[];
   user: { nom: string; roleLabel: string };
+  raccourcis: Raccourci[];
 };
 
-export function Sidebar({ sections, user }: Props) {
+export function Sidebar({ sections, user, raccourcis }: Props) {
   const pathname = usePathname();
   const [ouvert, setOuvert] = useState(false);
   const actif = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
-  const contenu = (
+  const contenu = (principal: boolean) => (
     <div className="flex h-full flex-col">
       <div className="px-6 pb-8 pt-7">
         <Link href="/" className="block" onClick={() => setOuvert(false)}>
@@ -30,6 +32,7 @@ export function Sidebar({ sections, user }: Props) {
           <p className="mt-0.5 text-[9px] tracking-[0.55em] text-or-clair">PARIS · GESTION</p>
         </Link>
       </div>
+      <RechercheGlobale raccourcis={raccourcis} clavier={principal} />
       <nav className="flex-1 space-y-6 overflow-y-auto px-3" aria-label="Navigation principale">
         {sections.map((s) => (
           <div key={s.titre}>
@@ -85,7 +88,7 @@ export function Sidebar({ sections, user }: Props) {
           <Menu size={20} />
         </button>
       </header>
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 bg-encre lg:block">{contenu}</aside>
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 bg-encre lg:block">{contenu(true)}</aside>
       {ouvert && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <div className="absolute inset-0 bg-encre/50" onClick={() => setOuvert(false)} />
@@ -93,7 +96,7 @@ export function Sidebar({ sections, user }: Props) {
             <button onClick={() => setOuvert(false)} className="absolute right-3 top-6 rounded-lg p-2 text-ivoire" aria-label="Fermer le menu">
               <X size={20} />
             </button>
-            {contenu}
+            {contenu(false)}
           </aside>
         </div>
       )}

@@ -8,7 +8,7 @@ import { optionsVariantes } from "@/lib/queries/catalogue";
 import { PIPELINE, jourIso, dateCourte, eur, eur0, num, percent } from "@/lib/format";
 import { Carte, Onglets, PageHeader, Pastille, Vide } from "@/components/ui";
 import { FormAction } from "@/components/form-action";
-import { arreterReassort, creerReassort, genererReassort } from "@/actions/b2b";
+import { arreterReassort, basculerAutomatique, creerReassort, genererReassort } from "@/actions/b2b";
 import { STATUT_DEVIS } from "./statuts";
 
 export const metadata: Metadata = { title: "Hôtels et devis" };
@@ -33,8 +33,8 @@ export default async function HotelsPage({ searchParams }: PageProps<"/hotels">)
       select d.id, d.numero, d.date, d.statut, d.total_ht, d.objet, c.nom client, c.id client_id,
         (d.statut = 'envoye' and d.date + make_interval(days => d.validite_jours) < now()) expire
       from devis d join clients c on c.id = d.client_id order by d.date desc limit 100`),
-    db.execute<{ id: number; client: string; client_id: number; type: string; article: string; quantite: number; prix: number; frequence: number; prochaine: string; actif: boolean }>(sql`
-      select r.id, c.nom client, c.id client_id, c.type, p.nom || ' · ' || v.format article, r.quantite, r.prix_unitaire_ht prix, r.frequence_jours frequence, r.prochaine_date::text prochaine, r.actif
+    db.execute<{ id: number; client: string; client_id: number; type: string; article: string; quantite: number; prix: number; frequence: number; prochaine: string; actif: boolean; automatique: boolean }>(sql`
+      select r.id, c.nom client, c.id client_id, c.type, p.nom || ' · ' || v.format article, r.quantite, r.prix_unitaire_ht prix, r.frequence_jours frequence, r.prochaine_date::text prochaine, r.actif, r.automatique
       from reassorts r join clients c on c.id = r.client_id join variantes v on v.id = r.variante_id join produits p on p.id = v.produit_id
       where r.actif order by r.prochaine_date`),
     db.execute<{ id: number; nom: string; ville: string | null; pays: string | null; pipeline_statut: string | null; ca: number; nb: number; derniere: string | null; diffuseurs: number }>(sql`
@@ -101,7 +101,9 @@ export default async function HotelsPage({ searchParams }: PageProps<"/hotels">)
                   {reassorts.map((r) => (
                     <tr key={r.id}>
                       <td><Link href={`/partenaires/${r.client_id}`} className="hover:text-or">{r.client}</Link></td>
-                      <td>{num(r.quantite)} × {r.article}<p className="text-xs text-gris-clair">tous les {r.frequence} jours</p></td>
+                      <td>{num(r.quantite)} × {r.article}<p className="text-xs text-gris-clair">tous les {r.frequence} jours</p>
+                        <form action={basculerAutomatique} className="mt-1"><input type="hidden" name="id" value={r.id} /><input type="hidden" name="automatique" value={r.automatique ? "0" : "1"} />
+                          <button className="text-xs text-or hover:underline">{r.automatique ? "Automatique : commandé et facturé à la date · désactiver" : "Manuel · passer en automatique"}</button></form></td>
                       <td className="text-right">{eur(r.quantite * r.prix)}</td>
                       <td>{r.prochaine < aujourdhui ? <Pastille ton="rouge">En retard · {dateCourte(r.prochaine)}</Pastille> : r.prochaine <= dans7 ? <Pastille ton="ambre">{dateCourte(r.prochaine)}</Pastille> : dateCourte(r.prochaine)}</td>
                       <td className="text-right">
@@ -132,6 +134,7 @@ export default async function HotelsPage({ searchParams }: PageProps<"/hotels">)
                 <div><label className="etiquette" htmlFor="frequenceJours">Tous les (jours)</label><input id="frequenceJours" name="frequenceJours" type="number" min={7} defaultValue={30} className="champ" /></div>
                 <div><label className="etiquette" htmlFor="prochaineDate">Premier envoi</label><input id="prochaineDate" name="prochaineDate" type="date" defaultValue={aujourdhui} className="champ" /></div>
               </div>
+              <label className="flex items-start gap-2 text-sm"><input type="checkbox" name="automatique" defaultChecked className="mt-1" /> Automatique : la commande est créée, facturée et sortie du stock à chaque échéance, sans intervention</label>
             </FormAction>
           </Carte>
         </div>

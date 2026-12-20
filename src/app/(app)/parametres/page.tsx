@@ -6,7 +6,9 @@ import { ROLE_LABELS, type Role } from "@/lib/permissions";
 import { LIEU_TYPE_LABELS, dateHeure } from "@/lib/format";
 import { Carte, Onglets, PageHeader, Pastille } from "@/components/ui";
 import { FormAction } from "@/components/form-action";
-import { enregistrerLieu, enregistrerMembre } from "@/actions/parametres";
+import { enregistrerLieu, enregistrerMembre, lancerTaches } from "@/actions/parametres";
+import { lireReglage } from "@/lib/reglages";
+import { AUTOMATISMES, type BilanTaches } from "@/lib/taches";
 
 export const metadata: Metadata = { title: "Paramètres" };
 
@@ -20,7 +22,7 @@ const ACTIONS: Record<string, string> = {
 export default async function ParametresPage({ searchParams }: PageProps<"/parametres">) {
   const user = await requirePermission("parametres");
   const sp = await searchParams;
-  const onglet = sp.onglet === "lieux" || sp.onglet === "journal" ? sp.onglet : "equipe";
+  const onglet = sp.onglet === "lieux" || sp.onglet === "journal" || sp.onglet === "automatismes" ? sp.onglet : "equipe";
   const [societes, lieux, membres, liens, journal, revendeurs] = await Promise.all([
     db.select().from(schema.societes).orderBy(asc(schema.societes.id)),
     db.select().from(schema.lieux).orderBy(asc(schema.lieux.id)),
@@ -85,7 +87,7 @@ export default async function ParametresPage({ searchParams }: PageProps<"/param
     <>
       <PageHeader surtitre="Maison" titre="Paramètres" description="Équipe, rôles, points de vente et journal des actions sensibles." />
       <Onglets actif={`/parametres${onglet === "equipe" ? "" : `?onglet=${onglet}`}`} items={[
-        { href: "/parametres", label: "Équipe" }, { href: "/parametres?onglet=lieux", label: "Lieux et sociétés" }, { href: "/parametres?onglet=journal", label: "Journal" },
+        { href: "/parametres", label: "Équipe" }, { href: "/parametres?onglet=lieux", label: "Lieux et sociétés" }, { href: "/parametres?onglet=automatismes", label: "Automatismes" }, { href: "/parametres?onglet=journal", label: "Journal" },
       ]} />
 
       {onglet === "equipe" && (
@@ -129,6 +131,8 @@ export default async function ParametresPage({ searchParams }: PageProps<"/param
         </div>
       )}
 
+      {onglet === "automatismes" && <Automatismes />}
+
       {onglet === "journal" && (
         <Carte padding={false}>
           <table className="tableau">
@@ -147,5 +151,33 @@ export default async function ParametresPage({ searchParams }: PageProps<"/param
         </Carte>
       )}
     </>
+  );
+}
+
+async function Automatismes() {
+  const bilan = await lireReglage<BilanTaches | null>("taches.dernier_bilan", null);
+  return (
+    <div className="grid gap-6 xl:grid-cols-2">
+      <Carte titre="Ce qui se fait tout seul" padding={false}>
+        <ul className="divide-y divide-ivoire-2">
+          {AUTOMATISMES.map((a) => {
+            const l = bilan?.lignes.find((x) => x.tache === a.tache);
+            return (
+              <li key={a.tache} className="px-5 py-3 text-sm">
+                <div className="flex items-center justify-between gap-3"><span className="font-medium">{a.tache}</span>{l && <Pastille ton={l.erreurs.length ? "ambre" : "vert"}>{l.resultat}</Pastille>}</div>
+                <p className="mt-1 text-xs text-gris">{a.detail}</p>
+                {l?.erreurs.map((e) => <p key={e} className="mt-1 text-xs text-ambre">{e}</p>)}
+              </li>
+            );
+          })}
+        </ul>
+      </Carte>
+      <Carte titre="Exécution" className="h-fit">
+        <p className="text-sm text-gris">Les tâches tournent chaque jour si l&apos;hébergeur appelle <code className="rounded bg-ivoire-2 px-1">/api/cron/quotidien</code> (voir la documentation). Vous pouvez aussi les lancer à la main.</p>
+        <p className="mt-3 text-sm">Dernière exécution : {bilan ? dateHeure(bilan.date) : "jamais"}</p>
+        <FormAction action={lancerTaches} bouton="Lancer maintenant" className="mt-2">{null}</FormAction>
+        <p className="mt-6 text-sm text-gris">En continu, sans tâche planifiée : les ventes Shopify arrivent dès qu&apos;elles sont passées, chaque vente, réception, fabrication, relevé ou commande d&apos;hôtel met à jour le stock, les marges, le pilotage et les alertes au même instant.</p>
+      </Carte>
+    </div>
   );
 }
