@@ -78,9 +78,11 @@ Règles métier intégrées : 2 échantillons de 2 ml sortent du stock à chaque
 
 Depuis le 1er septembre 2026, tout logiciel qui encaisse des particuliers doit être certifié par l'AFNOR ou le LNE (NF525), sous peine de 7 500 € d'amende par caisse. Les ventes boutique sont donc encaissées sur une caisse certifiée puis importées ; les commandes e-shop viennent de Shopify. Ces deux connecteurs forment le lot 2.
 
-## Données de démonstration
+## Données de départ et de démonstration
 
-`npm run db:seed` remplit la base avec le catalogue réel du site (prix de décembre 2026) et des données **simulées** : ventes depuis février 2025, stocks, clients, fournisseurs et coûts de revient. Les noms suivis de « (exemple) » sont fictifs.
+**Démarrage à zéro (par défaut en ligne)** : `npm run db:vierge` vide la base et ne garde que les sociétés, les trois lieux (boutique, atelier, e-shop), les comptes d'accès et le catalogue du site avec ses prix de vente. Aucun stock, vente, client, fournisseur, coût de revient ni seuil : tous les compteurs sont à 0 et l'accueil affiche un guide « Pour bien démarrer ». Au démarrage sur Render (`DEMO=1`), une base qui contient encore les anciennes données d'exemple est remise à zéro une seule fois ; ensuite les saisies sont toujours conservées.
+
+**Démonstration complète** : `npm run db:seed` remplit la base avec le catalogue réel du site (prix de décembre 2026) et des données **simulées** : ventes depuis février 2025, stocks, clients, fournisseurs et coûts de revient. Les noms suivis de « (exemple) » sont fictifs.
 
 Comptes de démonstration (mot de passe `Gamalion2026!`, à changer avant toute mise en service) :
 

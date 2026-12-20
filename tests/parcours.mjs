@@ -394,6 +394,18 @@ ok(p.url().endsWith("/pilotage"), "comptable accède au pilotage");
 await p.goto(B + "/hotels");
 ok(p.url().includes("refus=1"), "comptable sans accès aux devis hôtels");
 
+// 11. Démarrage à zéro (base vierge, comme la démo en ligne)
+const { execSync } = await import("node:child_process");
+execSync("npx tsx scripts/seed.ts --vierge", { stdio: "ignore" });
+const [vide] = await sql`select (select count(*) from ventes)::int ventes, (select count(*) from stocks where quantite <> 0)::int stocks, (select count(*) from clients)::int clients, (select count(*) from fournisseurs)::int fournisseurs, (select count(*) from variantes where cout_revient <> 0 or seuil_alerte <> 0)::int chiffres, (select count(*) from variantes)::int catalogue`;
+ok(vide.ventes + vide.stocks + vide.clients + vide.fournisseurs + vide.chiffres === 0 && vide.catalogue > 0, "base vierge : catalogue du site, aucun chiffre");
+await login("direction@gamalion.fr");
+ok(await p.isVisible("text=Pour bien démarrer") && await p.isVisible("text=Rien à lancer cette semaine") && !(await p.locator("main").innerText()).match(/NaN|Infinity/), "accueil vide : guide de démarrage, aucun calcul cassé");
+for (const u of ["/pilotage", "/pilotage/synthese", "/pilotage/fiabilite", "/approvisionnement", "/finance", "/stocks", "/hotels", "/partenaires"]) {
+  await p.goto(B + u);
+  ok(!(await p.locator("main").innerText()).match(/NaN|Infinity/), `page vide sans erreur : ${u}`);
+}
+
 if (errs.length) { echecs++; console.log("Erreurs JavaScript :", errs); }
 await b.close(); await sql.end();
 process.exit(echecs ? 1 : 0);
