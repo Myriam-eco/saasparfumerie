@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gte, sql } from "drizzle-orm";
 import { z } from "@/lib/zod";
 import { db, schema } from "@/db";
 import { requirePermission } from "@/lib/guard";
@@ -113,7 +113,10 @@ export async function deposerDocument(_: FormState, fd: FormData): Promise<FormS
   if (!(fichier instanceof File) || fichier.size === 0) return { error: "Choisissez un fichier." };
   if (fichier.size > 10_000_000) return { error: "Fichier trop volumineux (10 Mo maximum)." };
   if (!MIMES.has(fichier.type)) return { error: "Format accepté : PDF, image, Excel, Word ou CSV." };
+  const [f] = await db.select({ id: schema.fournisseurs.id }).from(schema.fournisseurs).where(eq(schema.fournisseurs.id, fournisseurId));
+  if (!f) return { error: "Fournisseur introuvable." };
   const montant = fd.get("montantHt") ? parseEuros(fd.get("montantHt")) : null;
+  if (montant != null && (!Number.isFinite(montant) || montant < 0)) return { error: "Montant HT invalide." };
   const echeance = /^\d{4}-\d{2}-\d{2}$/.test(String(fd.get("echeance") ?? "")) ? String(fd.get("echeance")) : null;
   await db.insert(schema.documentsFournisseurs).values({
     fournisseurId, commandeId, type: type.data, nom: fichier.name.slice(0, 160), mime: fichier.type, taille: fichier.size,
@@ -155,8 +158,20 @@ export async function repondreFournisseur(_: FormState, fd: FormData): Promise<F
   const d = p.data;
   const [c] = await db.select().from(schema.commandesAchat).where(eq(schema.commandesAchat.jetonFournisseur, d.jeton));
   if (!c || c.statut === "annulee") return { error: "Ce lien n'est plus valide." };
+  if (c.statut === "recue") return { error: "Cette commande a déjà été entièrement réceptionnée." };
   if (d.decision === "confirme" && !d.dateLivraison) return { error: "Indiquez la date de livraison prévue." };
+  if (d.dateLivraison && (d.dateLivraison < new Date(Date.now() - 864e5).toISOString().slice(0, 10) || d.dateLivraison > new Date(Date.now() + 400 * 864e5).toISOString().slice(0, 10))) {
+    return { error: "La date de livraison doit être comprise entre aujourd'hui et dans un an." };
+  }
+  // Page publique : au plus 20 réponses par commande et par jour (protège contre l'envoi en boucle)
+  const [{ n }] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.echangesFournisseurs)
+    .where(and(eq(schema.echangesFournisseurs.commandeId, c.id), eq(schema.echangesFournisseurs.canal, "portail"), gte(schema.echangesFournisseurs.date, new Date(Date.now() - 864e5))));
+  if (n >= 20) return { error: "Trop de réponses aujourd'hui pour cette commande. Contactez Maison Gamalion par e-mail." };
   const fichier = fd.get("fichier");
+  if (fichier instanceof File && fichier.size > 0) {
+    if (fichier.size > 10_000_000) return { error: "Fichier trop volumineux (10 Mo maximum)." };
+    if (!MIMES.has(fichier.type)) return { error: "Format de fichier accepté : PDF, image, Excel, Word ou CSV." };
+  }
   await db.transaction(async (tx) => {
     if (d.decision === "confirme") {
       await tx.update(schema.commandesAchat).set({

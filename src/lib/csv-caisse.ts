@@ -104,7 +104,7 @@ export function analyserCsvCaisse(texte: string, lieuId: number, canal: "boutiqu
       const nom = I.client >= 0 ? c[I.client] : "";
       const email = I.email >= 0 ? c[I.email] : "";
       v = {
-        ref: `caisse:${lieuId}:${ticket}`, source: "caisse", date, canal, lieuId, payee: true, annulee: annule,
+        ref: `caisse:${lieuId}:${ticket}`, source: "caisse", strict: true, date, canal, lieuId, payee: true, annulee: annule,
         moyenPaiement: (I.paiement >= 0 && c[I.paiement]) || "Carte bancaire",
         client: nom || email ? { nom: nom || email, email: email || null } : null,
         lignes: [],

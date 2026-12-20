@@ -15,7 +15,7 @@ services:
     region: frankfurt
     buildCommand: npm ci && npm run build
     startCommand: npm run start:prod
-    healthCheckPath: /connexion
+    healthCheckPath: /api/sante
     envVars:
       - key: NODE_VERSION
         value: "22"

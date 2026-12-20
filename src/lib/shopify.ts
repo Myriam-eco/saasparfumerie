@@ -94,8 +94,10 @@ export async function depuisWebhook(o: CommandeWebhook): Promise<VenteExterne> {
     lieuId: lieu.id,
     client: nom || email ? { nom: nom || email!, email } : null,
     moyenPaiement: libellePaiement(o.payment_gateway_names?.[0] ?? o.gateway ?? (canal === "eshop" ? "shopify_payments" : "")),
-    payee: ["paid", "partially_refunded"].includes(o.financial_status ?? "paid"),
-    annulee: Boolean(o.cancelled_at),
+    payee: ["paid", "partially_refunded", "refunded"].includes(o.financial_status ?? "paid"),
+    annulee: Boolean(o.cancelled_at) || o.financial_status === "voided",
+    remboursee: o.financial_status === "refunded",
+    remboursementPartiel: o.financial_status === "partially_refunded",
     lignes: o.line_items.map((l) => ({
       sku: l.sku ?? "",
       quantite: l.quantity,

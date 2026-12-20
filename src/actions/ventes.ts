@@ -2,12 +2,12 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { eq, inArray } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "@/lib/zod";
 import { db, schema } from "@/db";
 import { requirePermission } from "@/lib/guard";
-import { voitTousLesLieux } from "@/lib/permissions";
-import { prochainNumero, sortieVente, stockDisponible } from "@/lib/stock";
+import { accesLieu } from "@/lib/permissions";
+import { prochainNumero, sortieVente, stockDisponible, verrouillerLieu } from "@/lib/stock";
 import { htDepuisTtc } from "@/lib/format";
 import { annulerVenteTx, prochainNumeroFacture } from "@/lib/ventes";
 
@@ -37,7 +37,7 @@ export async function creerVente(_: VenteState, formData: FormData): Promise<Ven
   } catch (e) {
     return { error: e instanceof z.ZodError ? e.issues[0].message : "Formulaire invalide." };
   }
-  if (!voitTousLesLieux(user.role) && !user.lieuIds.includes(data.lieuId)) return { error: "Vous n'avez pas accès à ce lieu." };
+  if (!accesLieu(user, data.lieuId)) return { error: "Vous n'avez pas accès à ce lieu." };
 
   // Regroupe les lignes identiques
   const lignes = new Map<number, z.infer<typeof Ligne>>();
@@ -46,15 +46,23 @@ export async function creerVente(_: VenteState, formData: FormData): Promise<Ven
     if (e && e.prixUnitaireTtc === l.prixUnitaireTtc && e.remisePct === l.remisePct) e.quantite += l.quantite;
     else lignes.set(l.varianteId, { ...l });
   }
-  if ([...lignes.values()].some((l) => l.remisePct > 10) && user.role === "conseiller") {
-    return { error: "Une remise de plus de 10 % doit être validée par un responsable." };
-  }
-
   let venteId = 0;
   try {
     await db.transaction(async (tx) => {
+      await verrouillerLieu(tx, data.lieuId);
       const ids = [...lignes.keys()];
       const variantes = await tx.select().from(schema.variantes).where(inArray(schema.variantes.id, ids));
+      if (variantes.length !== ids.length || variantes.some((v) => !v.actif)) throw new Error("Un article n'existe plus ou a été désactivé : rechargez la page.");
+      // Remise réelle par rapport au prix public du catalogue (un prix baissé à la main compte comme une remise)
+      // Pour un revendeur ou un hôtel, la référence est le prix revendeur (TTC) de la fiche
+      const pro = data.canal === "revendeur" || data.canal === "hotel";
+      const prixCatalogue = new Map(variantes.map((v) => [v.id, pro && v.prixRevendeurHt ? Math.round(v.prixRevendeurHt * 1.2) : v.prixTtc]));
+      const remiseReelle = (l: z.infer<typeof Ligne>) => {
+        const ref = prixCatalogue.get(l.varianteId) ?? 0;
+        return ref > 0 ? Math.round((1 - (l.prixUnitaireTtc * (1 - l.remisePct / 100)) / ref) * 100) : 0;
+      };
+      const remiseMax = Math.max(...[...lignes.values()].map(remiseReelle));
+      if (remiseMax > 10 && user.role === "conseiller") throw new Error("Une remise de plus de 10 % (ou un prix inférieur de plus de 10 % au prix public) doit être validée par un responsable.");
       const couts = new Map(variantes.map((v) => [v.id, v.coutRevient]));
       const composes = await tx.select().from(schema.nomenclatures).where(inArray(schema.nomenclatures.kitVarianteId, ids));
       // Contrôle de stock (sur les composants pour les coffrets composés)
@@ -77,7 +85,7 @@ export async function creerVente(_: VenteState, formData: FormData): Promise<Ven
       const coutTotal = [...lignes.values()].reduce((s, l) => s + (couts.get(l.varianteId) ?? 0) * l.quantite, 0);
       const numero = await prochainNumero(tx, "V", "ventes");
       const b2b = data.canal === "revendeur" || data.canal === "hotel";
-      const facture = b2b ? await prochainNumeroFacture(tx) : null;
+      const facture = b2b ? await prochainNumeroFacture(tx, data.lieuId) : null;
       const echeance = b2b ? new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10) : null;
       const [v] = await tx.insert(schema.ventes).values({
         numeroFacture: facture, echeance,
@@ -91,8 +99,8 @@ export async function creerVente(_: VenteState, formData: FormData): Promise<Ven
       for (const l of lignes.values()) {
         await sortieVente(tx, { varianteId: l.varianteId, quantite: l.quantite, lieuId: data.lieuId, reference: numero, userId: user.id, echantillons: !b2b });
       }
-      if ([...lignes.values()].some((l) => l.remisePct > 10)) {
-        await tx.insert(schema.journal).values({ userId: user.id, action: "remise_exceptionnelle", details: { numero, lignes: [...lignes.values()] } });
+      if (remiseMax > 10) {
+        await tx.insert(schema.journal).values({ userId: user.id, action: "remise_exceptionnelle", details: { numero, remiseMax, lignes: [...lignes.values()] } });
       }
     });
   } catch (e) {
@@ -107,8 +115,11 @@ export async function annulerVente(formData: FormData) {
   const id = Number(formData.get("id"));
   const motif = String(formData.get("motif") ?? "").slice(0, 200);
   const [v] = await db.select({ lieuId: schema.ventes.lieuId }).from(schema.ventes).where(eq(schema.ventes.id, id));
-  if (!v || (!voitTousLesLieux(user.role) && !user.lieuIds.includes(v.lieuId))) return;
-  await db.transaction((tx) => annulerVenteTx(tx, id, user.id, motif));
+  if (!v || !accesLieu(user, v.lieuId)) return;
+  await db.transaction(async (tx) => {
+    await verrouillerLieu(tx, v.lieuId);
+    await annulerVenteTx(tx, id, user.id, motif);
+  });
   revalidatePath("/", "layout");
   redirect(`/ventes/${id}`);
 }
@@ -116,7 +127,9 @@ export async function annulerVente(formData: FormData) {
 export async function marquerPayee(formData: FormData) {
   const user = await requirePermission("ventes_creer");
   const id = Number(formData.get("id"));
-  await db.update(schema.ventes).set({ statut: "payee" }).where(eq(schema.ventes.id, id));
-  await db.insert(schema.journal).values({ userId: user.id, action: "vente_encaissee", details: { id } });
+  const [v] = await db.select({ lieuId: schema.ventes.lieuId, statut: schema.ventes.statut, numero: schema.ventes.numero }).from(schema.ventes).where(eq(schema.ventes.id, id));
+  if (!v || v.statut !== "a_payer" || !accesLieu(user, v.lieuId)) return;
+  await db.update(schema.ventes).set({ statut: "payee" }).where(and(eq(schema.ventes.id, id), eq(schema.ventes.statut, "a_payer")));
+  await db.insert(schema.journal).values({ userId: user.id, action: "vente_encaissee", details: { id, numero: v.numero } });
   revalidatePath("/", "layout");
 }

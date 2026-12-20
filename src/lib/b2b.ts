@@ -3,16 +3,14 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
 import { eq, inArray, sql } from "drizzle-orm";
 import { db, schema, type Tx } from "@/db";
 import { dateCourte, eur, num } from "@/lib/format";
-import { prochainNumero, sortieVente, stockDisponible } from "@/lib/stock";
+import { prochainNumero, prochainNumeroSerie, sortieVente, stockDisponible } from "@/lib/stock";
 import { prochainNumeroFacture } from "@/lib/ventes";
 
 export type LigneB2b = { varianteId: number; quantite: number; prixUnitaireHt: number };
 
 /** Numéro de devis séquentiel : D-AAAA-00001 */
 export async function prochainNumeroDevis(tx: Tx) {
-  const annee = new Date().getFullYear();
-  const [r] = await tx.execute<{ n: number }>(sql`select pg_advisory_xact_lock(424243), (select count(*)::int from devis where numero like ${`D-${annee}-%`}) as n`);
-  return `D-${annee}-${String(Number(r?.n ?? 0) + 1).padStart(5, "0")}`;
+  return prochainNumeroSerie(tx, "D", "devis", "numero");
 }
 
 /** Lieu d'expédition par défaut des commandes professionnelles : l'atelier. */
@@ -52,7 +50,7 @@ export async function creerCommandeB2b(tx: Tx, p: { clientId: number; canal: "ho
   const [v] = await tx.insert(schema.ventes).values({
     numero, canal: p.canal, lieuId: p.lieuId, clientId: p.clientId, userId: p.userId, totalTtc, totalHt, coutTotal,
     statut: "a_payer", moyenPaiement: "Virement", source: "manuel", notes: p.notes ?? null,
-    numeroFacture: await prochainNumeroFacture(tx), echeance: new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10),
+    numeroFacture: await prochainNumeroFacture(tx, p.lieuId), echeance: new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10),
   }).returning();
   await tx.insert(schema.venteLignes).values(lignes.map((l) => ({
     venteId: v.id, varianteId: l.varianteId, quantite: l.quantite, prixUnitaireTtc: Math.round(l.prixUnitaireHt * 1.2), remisePct: 0, coutUnitaire: couts.get(l.varianteId) ?? 0,

@@ -44,6 +44,12 @@ export default async function VentePage({ params, searchParams }: PageProps<"/ve
         actions={<Pastille ton={s.ton}>{s.label}</Pastille>}
       />
       {sp.ok && <Message>Vente enregistrée. Le stock et le chiffre d&apos;affaires sont à jour.</Message>}
+      {v.vente.statut === "annulee" && (
+        <Message ton="ambre">
+          Vente annulée{v.vente.annuleeLe ? ` le ${dateHeure(v.vente.annuleeLe)}` : ""}{v.vente.motifAnnulation ? ` : ${v.vente.motifAnnulation}` : ""}. Les articles sont revenus en stock
+          {v.vente.numeroAvoir ? `, et l'avoir ${v.vente.numeroAvoir} annule la facture ${v.vente.numeroFacture} en comptabilité` : ""}.
+        </Message>
+      )}
       <div className="grid gap-6 lg:grid-cols-3">
         <Carte titre="Articles" className="lg:col-span-2" padding={false}>
           <table className="tableau">
@@ -89,7 +95,13 @@ export default async function VentePage({ params, searchParams }: PageProps<"/ve
           </Carte>
           {v.vente.numeroFacture && (
             <Carte titre={`Facture ${v.vente.numeroFacture}`} action={<a href={`/api/ventes/${v.vente.id}/facture`} target="_blank" rel="noreferrer" className="btn-discret text-sm">PDF</a>}>
-              {v.vente.echeance && (
+              {v.vente.numeroAvoir && (
+                <p className="mb-3 text-sm">
+                  Annulée par l&apos;avoir <strong>{v.vente.numeroAvoir}</strong>.{" "}
+                  <a href={`/api/ventes/${v.vente.id}/facture?avoir=1`} target="_blank" rel="noreferrer" className="text-or underline">Avoir en PDF</a>
+                </p>
+              )}
+              {v.vente.echeance && v.vente.statut !== "annulee" && (
                 <p className={`mb-3 text-sm ${v.vente.statut === "a_payer" && v.vente.echeance < new Date().toISOString().slice(0, 10) ? "text-rouge" : "text-gris"}`}>
                   Échéance le {dateCourte(v.vente.echeance)}{v.vente.statut === "a_payer" && v.vente.echeance < new Date().toISOString().slice(0, 10) ? " : en retard" : ""}
                 </p>
@@ -108,7 +120,7 @@ export default async function VentePage({ params, searchParams }: PageProps<"/ve
             <Carte titre="Annuler la vente">
               <form action={annulerVente} className="space-y-3">
                 <input type="hidden" name="id" value={v.vente.id} />
-                <p className="text-xs text-gris">Les articles reviennent en stock. L&apos;annulation est tracée dans le journal.</p>
+                <p className="text-xs text-gris">Les articles reviennent en stock. L&apos;annulation est tracée dans le journal{v.vente.numeroFacture ? " et un avoir est émis : la facture n'est jamais supprimée" : ""}.</p>
                 <input name="motif" required placeholder="Motif (retour client, erreur…)" className="champ" />
                 <button className="btn-secondaire w-full text-rouge">Annuler la vente</button>
               </form>

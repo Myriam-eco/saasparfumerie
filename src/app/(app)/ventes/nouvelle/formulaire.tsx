@@ -92,7 +92,7 @@ export function FormulaireVente(props: {
               <div key={l.cle} className="grid grid-cols-12 items-end gap-2 rounded-xl bg-ivoire/60 p-3">
                 <div className="col-span-12 sm:col-span-5">
                   <label className="etiquette">Article</label>
-                  <select
+                  <select aria-label="Article"
                     className="champ"
                     value={l.varianteId ?? ""}
                     onChange={(e) => {
@@ -108,15 +108,15 @@ export function FormulaireVente(props: {
                 </div>
                 <div className="col-span-3 sm:col-span-2">
                   <label className="etiquette">Qté</label>
-                  <input type="number" min={1} className="champ" value={l.quantite} onChange={(e) => maj(l.cle, { quantite: Math.max(1, Number(e.target.value)) })} />
+                  <input aria-label="Qté" type="number" min={1} className="champ" value={l.quantite} onChange={(e) => maj(l.cle, { quantite: Math.max(1, Number(e.target.value)) })} />
                 </div>
                 <div className="col-span-4 sm:col-span-2">
                   <label className="etiquette">Prix TTC</label>
-                  <input type="number" min={0} step="0.01" className="champ" value={(l.prix / 100).toFixed(2)} onChange={(e) => maj(l.cle, { prix: Math.round(Number(e.target.value) * 100) })} />
+                  <input aria-label="Prix TTC" type="number" min={0} step="0.01" className="champ" value={(l.prix / 100).toFixed(2)} onChange={(e) => maj(l.cle, { prix: Math.round(Number(e.target.value) * 100) })} />
                 </div>
                 <div className="col-span-3 sm:col-span-2">
                   <label className="etiquette">Remise %</label>
-                  <input type="number" min={0} max={props.remiseLibre ? 100 : 10} className="champ" value={l.remise} onChange={(e) => maj(l.cle, { remise: Number(e.target.value) })} />
+                  <input aria-label="Remise %" type="number" min={0} max={props.remiseLibre ? 100 : 10} className="champ" value={l.remise} onChange={(e) => maj(l.cle, { remise: Number(e.target.value) })} />
                 </div>
                 <div className="col-span-2 flex justify-end sm:col-span-1">
                   <button type="button" className="btn-discret p-2" aria-label="Retirer la ligne" onClick={() => setLignes((ls) => (ls.length > 1 ? ls.filter((x) => x.cle !== l.cle) : ls))}>

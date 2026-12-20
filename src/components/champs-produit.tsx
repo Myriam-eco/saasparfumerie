@@ -51,15 +51,15 @@ const e = (c?: number | null) => (c == null ? "" : (c / 100).toFixed(2));
 export function ChampsVariante({ v = {}, marges, actif = false }: { v?: Var; marges: boolean; actif?: boolean }) {
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
-      <div><label className="etiquette">Format</label><input name="format" required defaultValue={v.format} placeholder="100 ml" className="champ" /></div>
-      <div><label className="etiquette">ml</label><input name="contenanceMl" type="number" min={0} defaultValue={v.contenanceMl ?? ""} className="champ" /></div>
-      <div className="col-span-2 sm:col-span-1 lg:col-span-1"><label className="etiquette">SKU</label><input name="sku" required defaultValue={v.sku} className="champ" /></div>
-      <div><label className="etiquette">EAN</label><input name="ean" defaultValue={v.ean ?? ""} className="champ" /></div>
-      <div><label className="etiquette">Prix TTC €</label><input name="prixTtc" required inputMode="decimal" defaultValue={e(v.prixTtc)} className="champ" /></div>
+      <label className="block"><span className="etiquette">Format</span><input name="format" required defaultValue={v.format} placeholder="100 ml" className="champ" /></label>
+      <label className="block"><span className="etiquette">ml</span><input name="contenanceMl" type="number" min={0} defaultValue={v.contenanceMl ?? ""} className="champ" /></label>
+      <label className="block col-span-2 sm:col-span-1 lg:col-span-1"><span className="etiquette">SKU</span><input name="sku" required defaultValue={v.sku} className="champ" /></label>
+      <label className="block"><span className="etiquette">EAN</span><input name="ean" defaultValue={v.ean ?? ""} className="champ" /></label>
+      <label className="block"><span className="etiquette">Prix TTC €</span><input name="prixTtc" required inputMode="decimal" defaultValue={e(v.prixTtc)} className="champ" /></label>
       {marges ? (
         <>
-          <div><label className="etiquette">Revendeur HT €</label><input name="prixRevendeurHt" inputMode="decimal" defaultValue={e(v.prixRevendeurHt)} className="champ" /></div>
-          <div><label className="etiquette">Coût €</label><input name="coutRevient" inputMode="decimal" defaultValue={e(v.coutRevient)} className="champ" /></div>
+          <label className="block"><span className="etiquette">Revendeur HT €</span><input name="prixRevendeurHt" inputMode="decimal" defaultValue={e(v.prixRevendeurHt)} className="champ" /></label>
+          <label className="block"><span className="etiquette">Coût €</span><input name="coutRevient" inputMode="decimal" defaultValue={e(v.coutRevient)} className="champ" /></label>
         </>
       ) : (
         <>
@@ -67,7 +67,7 @@ export function ChampsVariante({ v = {}, marges, actif = false }: { v?: Var; mar
           <input type="hidden" name="coutRevient" value={e(v.coutRevient)} />
         </>
       )}
-      <div><label className="etiquette">Seuil alerte</label><input name="seuilAlerte" type="number" min={0} defaultValue={v.seuilAlerte ?? 3} className="champ" /></div>
+      <label className="block"><span className="etiquette">Seuil alerte</span><input name="seuilAlerte" type="number" min={0} defaultValue={v.seuilAlerte ?? 3} className="champ" /></label>
       {actif && (
         <label className="col-span-2 flex items-center gap-2 text-sm text-gris sm:col-span-4 lg:col-span-8">
           <input type="checkbox" name="actif" defaultChecked={v.actif} className="accent-or" /> Déclinaison active (en vente)

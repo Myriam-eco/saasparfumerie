@@ -4,10 +4,10 @@ import { useActionState, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { creerTransfert } from "@/actions/stocks";
 
-export function FormulaireTransfert({ lieux, variantes, stock }: { lieux: { id: number; nom: string; type: string }[]; variantes: { id: number; label: string }[]; stock: Record<string, number> }) {
+export function FormulaireTransfert({ lieux, destinations = lieux, variantes, stock }: { lieux: { id: number; nom: string; type: string }[]; destinations?: { id: number; nom: string; type: string }[]; variantes: { id: number; label: string }[]; stock: Record<string, number> }) {
   const [state, action, pending] = useActionState(creerTransfert, undefined);
   const [source, setSource] = useState(lieux.find((l) => l.type === "atelier")?.id ?? lieux[0]?.id);
-  const [dest, setDest] = useState(lieux.find((l) => l.type === "boutique")?.id ?? lieux[1]?.id);
+  const [dest, setDest] = useState(destinations.find((l) => l.type === "boutique" && l.id !== source)?.id ?? destinations.find((l) => l.id !== source)?.id);
   const [notes, setNotes] = useState("");
   const [lignes, setLignes] = useState([{ cle: 1, varianteId: 0, quantite: 1 }]);
   const dispo = (v: number) => stock[`${v}:${source}`] ?? 0;
@@ -23,14 +23,14 @@ export function FormulaireTransfert({ lieux, variantes, stock }: { lieux: { id: 
             <div key={l.cle} className="grid grid-cols-12 items-end gap-2 rounded-xl bg-ivoire/60 p-3">
               <div className="col-span-8">
                 <label className="etiquette">Article</label>
-                <select className="champ" value={l.varianteId || ""} required onChange={(e) => setLignes((ls) => ls.map((x) => (x.cle === l.cle ? { ...x, varianteId: Number(e.target.value) } : x)))}>
+                <select aria-label="Article" className="champ" value={l.varianteId || ""} required onChange={(e) => setLignes((ls) => ls.map((x) => (x.cle === l.cle ? { ...x, varianteId: Number(e.target.value) } : x)))}>
                   <option value="">Choisir…</option>
                   {variantes.map((v) => <option key={v.id} value={v.id} disabled={dispo(v.id) <= 0}>{v.label} ({dispo(v.id)} dispo.)</option>)}
                 </select>
               </div>
               <div className="col-span-3">
                 <label className="etiquette">Quantité</label>
-                <input type="number" min={1} className="champ" value={l.quantite} onChange={(e) => setLignes((ls) => ls.map((x) => (x.cle === l.cle ? { ...x, quantite: Math.max(1, Number(e.target.value)) } : x)))} />
+                <input aria-label="Quantité" type="number" min={1} className="champ" value={l.quantite} onChange={(e) => setLignes((ls) => ls.map((x) => (x.cle === l.cle ? { ...x, quantite: Math.max(1, Number(e.target.value)) } : x)))} />
               </div>
               <button type="button" aria-label="Retirer" className="btn-discret col-span-1 p-2" onClick={() => setLignes((ls) => (ls.length > 1 ? ls.filter((x) => x.cle !== l.cle) : ls))}><Trash2 size={16} /></button>
             </div>
@@ -45,7 +45,7 @@ export function FormulaireTransfert({ lieux, variantes, stock }: { lieux: { id: 
         </div>
         <div>
           <label className="etiquette" htmlFor="dest">Destination</label>
-          <select id="dest" className="champ" value={dest} onChange={(e) => setDest(Number(e.target.value))}>{lieux.map((l) => <option key={l.id} value={l.id}>{l.nom}</option>)}</select>
+          <select id="dest" className="champ" value={dest} onChange={(e) => setDest(Number(e.target.value))}>{destinations.map((l) => <option key={l.id} value={l.id}>{l.nom}</option>)}</select>
         </div>
         <div>
           <label className="etiquette" htmlFor="notes">Note</label>

@@ -35,7 +35,7 @@ export function EditeurRecette(props: {
               <div key={l.cle} className="grid grid-cols-12 items-end gap-2 rounded-xl bg-ivoire/60 p-3">
                 <div className="col-span-12 md:col-span-7">
                   <label className="etiquette">Composant</label>
-                  <select className="champ" value={l.composantId || ""} onChange={(e) => maj(l.cle, { composantId: Number(e.target.value) })}>
+                  <select aria-label="Composant" className="champ" value={l.composantId || ""} onChange={(e) => maj(l.cle, { composantId: Number(e.target.value) })}>
                     <option value="">Choisir…</option>
                     {categories.map(([k, label]) => {
                       const items = props.composants.filter((x) => x.categorie === k);
@@ -45,7 +45,7 @@ export function EditeurRecette(props: {
                 </div>
                 <div className="col-span-6 md:col-span-2">
                   <label className="etiquette">Qté {c ? `(${c.unite})` : ""}</label>
-                  <input type="number" min={1} className="champ" value={l.quantite} onChange={(e) => maj(l.cle, { quantite: Math.max(1, Number(e.target.value) || 1) })} />
+                  <input aria-label="Qté" type="number" min={1} className="champ" value={l.quantite} onChange={(e) => maj(l.cle, { quantite: Math.max(1, Number(e.target.value) || 1) })} />
                 </div>
                 <div className="col-span-4 pb-2 text-right text-sm text-gris md:col-span-2">{props.voirCouts && c ? eurPrecis(c.cout * l.quantite) : ""}</div>
                 <button type="button" aria-label="Retirer" className="btn-discret col-span-2 p-2 md:col-span-1" onClick={() => setLignes((ls) => ls.filter((x) => x.cle !== l.cle))}><Trash2 size={16} /></button>

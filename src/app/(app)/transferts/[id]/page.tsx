@@ -5,6 +5,7 @@ import { alias } from "drizzle-orm/pg-core";
 import { ArrowLeft } from "lucide-react";
 import { db, schema } from "@/db";
 import { requirePermission } from "@/lib/guard";
+import { accesLieu } from "@/lib/permissions";
 import { dateHeure, num } from "@/lib/format";
 import { Carte, PageHeader, Pastille } from "@/components/ui";
 import { annulerTransfert, recevoirTransfert } from "@/actions/stocks";
@@ -12,7 +13,7 @@ import { annulerTransfert, recevoirTransfert } from "@/actions/stocks";
 const STATUT = { en_cours: ["En route", "ambre"], recu: ["Reçu", "vert"], annule: ["Annulé", "rouge"] } as const;
 
 export default async function TransfertPage({ params }: PageProps<"/transferts/[id]">) {
-  await requirePermission("transferts");
+  const user = await requirePermission("transferts");
   const { id } = await params;
   const src = alias(schema.lieux, "src");
   const dst = alias(schema.lieux, "dst");
@@ -22,7 +23,9 @@ export default async function TransfertPage({ params }: PageProps<"/transferts/[
     .innerJoin(dst, eq(dst.id, schema.transferts.destLieuId))
     .leftJoin(schema.users, eq(schema.users.id, schema.transferts.userId))
     .where(eq(schema.transferts.id, Number(id)));
-  if (!t) notFound();
+  if (!t || !(accesLieu(user, t.t.sourceLieuId) || accesLieu(user, t.t.destLieuId))) notFound();
+  const peutRecevoir = accesLieu(user, t.t.destLieuId);
+  const peutAnnuler = accesLieu(user, t.t.sourceLieuId);
   const lignes = await db.select({ l: schema.transfertLignes, produit: schema.produits.nom, format: schema.variantes.format, sku: schema.variantes.sku })
     .from(schema.transfertLignes)
     .innerJoin(schema.variantes, eq(schema.variantes.id, schema.transfertLignes.varianteId))
@@ -52,8 +55,10 @@ export default async function TransfertPage({ params }: PageProps<"/transferts/[
         {t.t.statut === "en_cours" && (
           <Carte titre="Réception">
             <p className="mb-4 text-sm text-gris">Vérifiez le colis à l&apos;arrivée à {t.dest}, puis confirmez : le stock y sera ajouté.</p>
-            <form action={recevoirTransfert}><input type="hidden" name="id" value={t.t.id} /><button className="btn-or w-full">Confirmer la réception</button></form>
-            <form action={annulerTransfert} className="mt-2"><input type="hidden" name="id" value={t.t.id} /><button className="btn-discret w-full">Annuler et remettre en stock au départ</button></form>
+            {peutRecevoir ? (
+              <form action={recevoirTransfert}><input type="hidden" name="id" value={t.t.id} /><button className="btn-or w-full">Confirmer la réception</button></form>
+            ) : <p className="text-sm text-gris">La réception sera confirmée par {t.dest}.</p>}
+            {peutAnnuler && <form action={annulerTransfert} className="mt-2"><input type="hidden" name="id" value={t.t.id} /><button className="btn-discret w-full">Annuler et remettre en stock au départ</button></form>}
           </Carte>
         )}
       </div>

@@ -3,7 +3,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { getCurrentUser } from "@/lib/session";
-import { can } from "@/lib/permissions";
+import { can, voitTousLesLieux } from "@/lib/permissions";
 
 export type Resultat = { type: string; titre: string; detail?: string; href: string };
 
@@ -12,7 +12,9 @@ export async function rechercher(q: string): Promise<Resultat[]> {
   const user = await getCurrentUser();
   if (!user) return [];
   const t = q.trim();
-  if (t.length < 2) return [];
+  if (t.length < 2 || t.length > 100) return [];
+  // Ventes : seulement celles des lieux de la personne (responsable, conseiller)
+  const lieux = voitTousLesLieux(user.role) ? null : user.lieuIds.length ? user.lieuIds : [0];
   const m = `%${t.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
   const res: Resultat[] = [];
   const tasks: Promise<void>[] = [];
@@ -26,11 +28,12 @@ export async function rechercher(q: string): Promise<Resultat[]> {
     for (const x of r) {
       const pro = x.type !== "particulier";
       if (pro && can(user.role, "developpement")) res.push({ type: x.type === "hotel" ? "Hôtel" : x.type === "revendeur" ? "Revendeur" : "Entreprise", titre: x.nom, detail: x.ville ?? undefined, href: `/partenaires/${x.id}` });
-      else if (can(user.role, "clients")) res.push({ type: "Client", titre: x.nom, detail: x.ville ?? undefined, href: `/clients?q=${encodeURIComponent(x.nom)}` });
+      else if (can(user.role, "clients")) res.push({ type: "Client", titre: x.nom, detail: x.ville ?? undefined, href: `/clients/${x.id}` });
     }
   }));
   if (can(user.role, "ventes_voir")) tasks.push(db.execute<{ id: number; numero: string; numero_facture: string | null; total_ttc: number }>(sql`
-    select id, numero, numero_facture, total_ttc from ventes where numero ilike ${m} or numero_facture ilike ${m} or ref_externe ilike ${m} order by date desc limit 5`).then((r) => {
+    select id, numero, numero_facture, total_ttc from ventes where (numero ilike ${m} or numero_facture ilike ${m} or numero_avoir ilike ${m} or ref_externe ilike ${m})
+      and (${lieux === null} or lieu_id in ${lieux === null ? sql`(0)` : sql`(${sql.join(lieux.map((l) => sql`${l}`), sql`, `)})`}) order by date desc limit 5`).then((r) => {
     for (const x of r) res.push({ type: x.numero_facture ? "Facture" : "Vente", titre: x.numero_facture ? `${x.numero_facture} · ${x.numero}` : x.numero, detail: `${(x.total_ttc / 100).toLocaleString("fr-FR", { style: "currency", currency: "EUR" })}`, href: `/ventes/${x.id}` });
   }));
   if (can(user.role, "b2b")) tasks.push(db.execute<{ id: number; numero: string; objet: string | null }>(sql`

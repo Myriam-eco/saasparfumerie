@@ -64,6 +64,10 @@ await p.fill("input[name=motif]", "Erreur de test");
 await p.click("button:has-text('Annuler la vente')");
 await p.waitForLoadState("networkidle");
 ok((await stock("GAM-TOM-100", 2)) === apresVente + 2, "annulation : stock rendu");
+const annulee = (await sql`select numero_facture, numero_avoir, annulee_le from ventes where id = ${Number(venteUrl.split("/").pop().split("?")[0])}`)[0];
+ok(annulee.numero_facture && annulee.numero_avoir?.match(/^F\d+AV-\d{4}-\d{5}$/) && annulee.annulee_le, "annulation d'une vente facturée : la facture reste, un avoir est émis");
+const avoirPdf = await p.request.get(venteUrl.split("?")[0].replace("/ventes/", "/api/ventes/") + "/facture?avoir=1");
+ok(avoirPdf.status() === 200 && avoirPdf.headers()["content-type"] === "application/pdf", "avoir téléchargeable en PDF");
 
 // 5. Transfert reçu
 const tb = await stock("GAM-TOM-100", 1);
@@ -154,7 +158,7 @@ await p.click("text=Créer la facture du relevé");
 await p.waitForURL(/\/ventes\/\d+\?ok=1/);
 const idReleve = p.url().match(/ventes\/(\d+)/)[1];
 const fac = (await sql`select numero_facture, statut, canal from ventes where id = ${idReleve}`)[0];
-ok(fac.numero_facture?.startsWith("F-") && fac.statut === "a_payer" && fac.canal === "revendeur", "relevé de dépôt facturé au revendeur");
+ok(fac.numero_facture?.match(/^F\d+-\d{4}-\d{5}$/) && fac.statut === "a_payer" && fac.canal === "revendeur", "relevé de dépôt facturé au revendeur");
 const facPdf = await ctx.request.get(`${B}/api/ventes/${idReleve}/facture`);
 ok(facPdf.ok() && facPdf.headers()["content-type"] === "application/pdf", "facture PDF générée");
 
@@ -200,7 +204,7 @@ ok(devisPdf.ok() && devisPdf.headers()["content-type"] === "application/pdf", "d
 await p.click("button:has-text('Transformer en commande')");
 await p.waitForURL(/\/ventes\/\d+\?ok=1/);
 const cmd = (await sql`select v.canal, v.statut, v.numero_facture, v.total_ht from ventes v join devis d on d.vente_id = v.id where d.id = ${idDevis}`)[0];
-ok(cmd?.canal === "hotel" && cmd.statut === "a_payer" && cmd.numero_facture?.startsWith("F-"), "devis accepté : commande hôtel facturée");
+ok(cmd?.canal === "hotel" && cmd.statut === "a_payer" && cmd.numero_facture?.match(/^F\d+-\d{4}-\d{5}$/), "devis accepté : commande hôtel facturée");
 ok((await stock("GAM-REC-1-120", 2)) === recAv - 2, "stock de l'atelier sorti pour la commande hôtel");
 const reas = (await sql`select id, prochaine_date::text d from reassorts where actif order by prochaine_date limit 1`)[0];
 await p.goto(B + "/hotels?onglet=reassorts");
@@ -393,6 +397,107 @@ await p.goto(B + "/pilotage");
 ok(p.url().endsWith("/pilotage"), "comptable accède au pilotage");
 await p.goto(B + "/hotels");
 ok(p.url().includes("refus=1"), "comptable sans accès aux devis hôtels");
+
+// 10 bis. Sécurité, droits par point de vente, RGPD, imports robustes
+{
+  const r = await p.request.get(B + "/connexion");
+  const h = r.headers();
+  ok(h["x-frame-options"] === "DENY" && h["x-content-type-options"] === "nosniff" && /frame-ancestors 'none'/.test(h["content-security-policy"] ?? "") && !h["x-powered-by"], "en-têtes de sécurité présents");
+  ok((await p.request.get(B + "/api/sante")).status() === 200, "sonde /api/sante : application et base disponibles");
+  ok((await p.request.get(B + "/api/cron/quotidien")).status() === 401, "tâches automatiques refusées sans secret");
+  ok((await p.request.post(B + "/api/webhooks/shopify", { data: "{}", headers: { "x-shopify-hmac-sha256": "faux", "x-shopify-topic": "orders/create" } })).status() === 401, "webhook Shopify refusé sans signature valide");
+  ok((await p.request.get(B + "/fournisseur/" + "x".repeat(32))).status() === 404, "lien fournisseur inventé : introuvable");
+
+  // Responsable de Montreuil : pas accès aux factures d'un autre lieu (vente de l'atelier)
+  await login("montreuil@gamalion.fr");
+  const venteAtelier = (await sql`select id from ventes where lieu_id = 2 and numero_facture is not null limit 1`)[0];
+  ok((await p.request.get(`${B}/api/ventes/${venteAtelier.id}/facture`)).status() === 404, "responsable : facture d'un autre lieu inaccessible");
+  await p.goto(`${B}/ventes/${venteAtelier.id}`);
+  ok(await p.isVisible("text=Page introuvable"), "responsable : vente d'un autre lieu introuvable");
+
+  // Conseiller : un prix baissé à la main de plus de 10 % est refusé, comme une remise
+  await login("conseil@gamalion.fr");
+  const art = (await sql`select v.id, v.prix_ttc, v.sku from variantes v join stocks s on s.variante_id = v.id and s.lieu_id = 1 where s.quantite > 3 and v.prix_ttc > 1000 limit 1`)[0];
+  const scanner = async (q, sku) => { await q.goto(B + "/ventes/nouvelle"); await q.click("button:text-is('Boutique')"); await q.selectOption("#lieu", "1").catch(() => {}); await q.fill("[aria-label='Scanner un code-barres ou un SKU']", sku); await q.press("[aria-label='Scanner un code-barres ou un SKU']", "Enter"); };
+  const avantPrix = (await sql`select count(*)::int n from ventes`)[0].n;
+  await scanner(p, art.sku);
+  await p.locator("[aria-label='Prix TTC']").last().fill(String((art.prix_ttc / 200).toFixed(2)));
+  await p.click("text=Enregistrer la vente");
+  await p.waitForSelector("form [role=alert]:has-text('10 %')");
+  ok((await sql`select count(*)::int n from ventes`)[0].n === avantPrix, "conseiller : prix baissé de 50 % refusé sans validation");
+
+  // Connexion : blocage après 5 échecs, même avec le bon mot de passe ensuite
+  await ctx.clearCookies();
+  for (let i = 0; i < 5; i++) {
+    await p.goto(B + "/connexion");
+    await p.fill("#email", "logistique@gamalion.fr"); await p.fill("#password", "mauvais-" + i);
+    await p.click("button[type=submit]"); await p.waitForSelector("form [role=alert]:has-text('Identifiants incorrects')");
+  }
+  await p.goto(B + "/connexion");
+  await p.fill("#email", "logistique@gamalion.fr"); await p.fill("#password", "Gamalion2026!");
+  await p.click("button[type=submit]"); await p.waitForSelector("form [role=alert]");
+  ok((await p.textContent("form [role=alert]")).includes("Trop de tentatives"), "connexion bloquée après 5 échecs");
+  ok((await sql`select count(*)::int n from journal where action = 'connexion_echec'`)[0].n >= 5, "échecs de connexion tracés dans le journal");
+
+  // Mot de passe provisoire : changement obligatoire, puis sessions des autres appareils fermées
+  await sql`update users set doit_changer_mdp = true where email = 'compta@gamalion.fr'`;
+  await login("compta@gamalion.fr");
+  ok(p.url().includes("/mon-compte"), "mot de passe provisoire : redirigé vers Mon compte");
+  await p.goto(B + "/finance");
+  ok(p.url().includes("/mon-compte"), "mot de passe provisoire : aucun écran avant le changement");
+  await p.fill("#actuel", "Gamalion2026!"); await p.fill("#nouveau", "Parfum-du-soir-42"); await p.fill("#confirmation", "Parfum-du-soir-42");
+  await p.click("button:has-text('Changer le mot de passe')"); await p.waitForURL(B + "/");
+  ok(p.url() === B + "/", "mot de passe changé : accès rétabli");
+  await sql`update users set version_session = version_session + 1 where email = 'compta@gamalion.fr'`;
+  await p.goto(B + "/finance");
+  ok(p.url().includes("/connexion"), "session révoquée : reconnexion exigée");
+
+  // RGPD : export des données et anonymisation d'un client
+  await login("direction@gamalion.fr");
+  const cli = (await sql`select c.id, c.email from clients c join ventes v on v.client_id = c.id where c.type = 'particulier' and c.email is not null limit 1`)[0];
+  const donnees = await p.request.get(`${B}/api/clients/${cli.id}/donnees`);
+  const json = await donnees.json();
+  ok(donnees.status() === 200 && json.client.email === cli.email && json.achats.length > 0, "RGPD : données du client téléchargeables");
+  const nbVentesCli = (await sql`select count(*)::int n from ventes where client_id = ${cli.id}`)[0].n;
+  await p.goto(`${B}/clients/${cli.id}`);
+  await p.fill("#confirmation", "EFFACER");
+  await p.click("button:has-text('Anonymiser définitivement')");
+  await p.waitForURL(/anonymise=1/);
+  const anon = (await sql`select nom, email, telephone, anonymise_le from clients where id = ${cli.id}`)[0];
+  ok(anon.email === null && anon.telephone === null && anon.anonymise_le && anon.nom.startsWith("Client anonymisé") && (await sql`select count(*)::int n from ventes where client_id = ${cli.id}`)[0].n === nbVentesCli, "RGPD : client anonymisé, ventes conservées");
+
+  // Journal filtrable
+  await p.goto(B + "/parametres?onglet=journal&action=client_anonymise");
+  ok(await p.isVisible("td:has-text('Client anonymisé')"), "journal : filtre par action");
+
+  // Caisse : un ticket avec un article inconnu est mis de côté entier, puis importé une fois le SKU corrigé
+  const j2 = new Date().toLocaleDateString("fr-FR", { timeZone: "Europe/Paris" });
+  const csv2 = (sku) => `date;ticket;sku;quantite;prix_ttc;paiement\n${j2} 16:00;E2E-STRICT;GAM-SPR-01;1;9,90;Espèces\n${j2} 16:00;E2E-STRICT;${sku};1;9,90;Espèces\n`;
+  await p.goto(B + "/connexions");
+  await p.setInputFiles("#fichier", { name: "caisse2.csv", mimeType: "text/csv", buffer: Buffer.from(csv2("SKU-INCONNU")) });
+  await p.click("button:has-text('Importer les ventes')");
+  await p.waitForSelector("text=mis de côté");
+  ok((await sql`select count(*)::int n from ventes where ref_externe like '%E2E-STRICT'`)[0].n === 0, "caisse : ticket avec article inconnu mis de côté en entier");
+  await p.goto(B + "/connexions");
+  await p.setInputFiles("#fichier", { name: "caisse2.csv", mimeType: "text/csv", buffer: Buffer.from(csv2("GAM-SPR-02")) });
+  await p.click("button:has-text('Importer les ventes')");
+  await p.waitForSelector("form [role=status]");
+  const strict = (await sql`select v.id, (select count(*)::int from vente_lignes l where l.vente_id = v.id) n from ventes v where ref_externe like '%E2E-STRICT'`);
+  ok(strict.length === 1 && strict[0].n === 2, "caisse : ticket réimporté complet après correction");
+
+  // Ventes simultanées sur la même dernière pièce : une seule passe
+  await sql`update stocks set quantite = 1 where lieu_id = 1 and variante_id = ${art.id}`;
+  await sql`insert into mouvements (variante_id, lieu_id, quantite, type, motif) select ${art.id}, 1, 1 - coalesce(sum(quantite),0), 'ajustement', 'e2e' from mouvements where variante_id = ${art.id} and lieu_id = 1`;
+  const avantConc = (await sql`select count(*)::int n from ventes`)[0].n;
+  const pages = await Promise.all([ctx.newPage(), ctx.newPage()]);
+  for (const q of pages) await scanner(q, art.sku);
+  await Promise.all(pages.map((q) => q.click("text=Enregistrer la vente")));
+  await Promise.all(pages.map((q) => q.waitForURL(/ventes\/\d+/, { timeout: 8000 }).catch(() => q.waitForSelector("form [role=alert]", { timeout: 8000 }).catch(() => {}))));
+  const apresConc = (await sql`select count(*)::int n from ventes`)[0].n;
+  const stockConc = (await sql`select quantite from stocks where lieu_id = 1 and variante_id = ${art.id}`)[0].quantite;
+  ok(apresConc === avantConc + 1 && stockConc === 0, `deux ventes simultanées de la dernière pièce : une seule acceptée, stock jamais négatif (${apresConc - avantConc} vente, stock ${stockConc})`);
+  for (const q of pages) await q.close();
+}
 
 // 11. Démarrage à zéro (base vierge, comme la démo en ligne)
 const { execSync } = await import("node:child_process");

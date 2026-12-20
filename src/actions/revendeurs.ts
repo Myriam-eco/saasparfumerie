@@ -85,7 +85,7 @@ export async function releveDepot(_: FormState, fd: FormData): Promise<FormState
       const totalTtc = d.lignes.reduce((s, l) => s + prix(l.varianteId) * l.quantite, 0);
       const numero = await prochainNumero(tx, "V", "ventes");
       const [v] = await tx.insert(schema.ventes).values({
-        numero, numeroFacture: await prochainNumeroFacture(tx), echeance: new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10),
+        numero, numeroFacture: await prochainNumeroFacture(tx, lieu.id), echeance: new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10),
         canal: "revendeur", lieuId: lieu.id, clientId: lieu.clientId, userId: user.id, totalTtc, totalHt: htDepuisTtc(totalTtc),
         coutTotal: d.lignes.reduce((s, l) => s + parId.get(l.varianteId)!.coutRevient * l.quantite, 0),
         statut: "a_payer", moyenPaiement: "Virement", source: "depot", notes: d.notes || `Relevé de dépôt-vente ${lieu.nom}`,

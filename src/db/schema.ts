@@ -23,6 +23,10 @@ export const societes = pgTable("societes", {
   nom: text("nom").notNull(),
   siren: varchar("siren", { length: 14 }),
   adresse: text("adresse"),
+  /** Numéro de TVA intracommunautaire (mention obligatoire des factures entre professionnels) */
+  numeroTva: varchar("numero_tva", { length: 20 }),
+  /** Préfixe de la numérotation des factures et avoirs : une séquence continue par société */
+  prefixeFacture: varchar("prefixe_facture", { length: 6 }),
 });
 
 export const lieux = pgTable("lieux", {
@@ -50,6 +54,11 @@ export const users = pgTable("users", {
   role: roleEnum("role").notNull(),
   actif: boolean("actif").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  /** Incrémentée à chaque changement de mot de passe ou « déconnecter partout » : invalide les anciennes sessions */
+  versionSession: integer("version_session").notNull().default(0),
+  /** Mot de passe provisoire : la personne doit le changer à la prochaine connexion */
+  doitChangerMdp: boolean("doit_changer_mdp").notNull().default(false),
+  derniereConnexion: timestamp("derniere_connexion", { withTimezone: true }),
 });
 
 export const userLieux = pgTable("user_lieux", {
@@ -127,7 +136,10 @@ export const mouvements = pgTable("mouvements", {
   reference: text("reference"),
   motif: text("motif"),
   userId: integer("user_id").references(() => users.id),
-}, (t) => [index("mouvements_date_idx").on(t.date), index("mouvements_variante_idx").on(t.varianteId)]);
+}, (t) => [
+  index("mouvements_date_idx").on(t.date), index("mouvements_variante_idx").on(t.varianteId),
+  index("mouvements_lieu_variante_idx").on(t.lieuId, t.varianteId), index("mouvements_reference_idx").on(t.reference),
+]);
 
 export const transferts = pgTable("transferts", {
   id: serial("id").primaryKey(),
@@ -146,7 +158,7 @@ export const transfertLignes = pgTable("transfert_lignes", {
   transfertId: integer("transfert_id").notNull().references(() => transferts.id, { onDelete: "cascade" }),
   varianteId: integer("variante_id").notNull().references(() => variantes.id),
   quantite: integer("quantite").notNull(),
-});
+}, (t) => [index("transfert_lignes_transfert_idx").on(t.transfertId)]);
 
 // ---------- Clients et ventes ----------
 export const clients = pgTable("clients", {
@@ -157,6 +169,10 @@ export const clients = pgTable("clients", {
   ville: text("ville"),
   estRevendeur: boolean("est_revendeur").notNull().default(false),
   consentementMarketing: boolean("consentement_marketing").notNull().default(false),
+  /** Date du recueil (ou du retrait) du consentement, preuve RGPD */
+  consentementLe: timestamp("consentement_le", { withTimezone: true }),
+  /** Données personnelles effacées (droit à l'effacement ou durée de conservation dépassée) ; les ventes restent pour la comptabilité */
+  anonymiseLe: timestamp("anonymise_le", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   // ---------- Développement B2B (hôtels, revendeurs, partenaires) ----------
   type: typeClientEnum("type").notNull().default("particulier"),
@@ -192,7 +208,14 @@ export const ventes = pgTable("ventes", {
   /** Relances automatiques des factures échues */
   nbRelances: integer("nb_relances").notNull().default(0),
   derniereRelance: timestamp("derniere_relance", { withTimezone: true }),
-}, (t) => [index("ventes_date_idx").on(t.date), uniqueIndex("ventes_ref_externe_idx").on(t.refExterne)]);
+  /** Annulation : date, motif et, pour une vente facturée, numéro de l'avoir émis (une facture ne se supprime pas) */
+  annuleeLe: timestamp("annulee_le", { withTimezone: true }),
+  motifAnnulation: text("motif_annulation"),
+  numeroAvoir: varchar("numero_avoir", { length: 20 }).unique(),
+}, (t) => [
+  index("ventes_date_idx").on(t.date), uniqueIndex("ventes_ref_externe_idx").on(t.refExterne),
+  index("ventes_lieu_date_idx").on(t.lieuId, t.date), index("ventes_client_idx").on(t.clientId),
+]);
 
 export const venteLignes = pgTable("vente_lignes", {
   id: serial("id").primaryKey(),
@@ -202,7 +225,7 @@ export const venteLignes = pgTable("vente_lignes", {
   prixUnitaireTtc: integer("prix_unitaire_ttc").notNull(),
   remisePct: integer("remise_pct").notNull().default(0),
   coutUnitaire: integer("cout_unitaire").notNull().default(0),
-});
+}, (t) => [index("vente_lignes_vente_idx").on(t.venteId), index("vente_lignes_variante_idx").on(t.varianteId)]);
 
 // ---------- Fournisseurs et achats ----------
 export const fournisseurs = pgTable("fournisseurs", {
@@ -248,7 +271,7 @@ export const commandeAchatLignes = pgTable("commande_achat_lignes", {
   quantite: integer("quantite").notNull(),
   quantiteRecue: integer("quantite_recue").notNull().default(0),
   prixUnitaireHt: integer("prix_unitaire_ht").notNull(),
-});
+}, (t) => [index("commande_achat_lignes_commande_idx").on(t.commandeId)]);
 
 // ---------- Journal des actions sensibles ----------
 export const journal = pgTable("journal", {
@@ -257,7 +280,9 @@ export const journal = pgTable("journal", {
   userId: integer("user_id").references(() => users.id),
   action: text("action").notNull(),
   details: jsonb("details"),
-});
+  /** Adresse IP d'origine (connexions et actions sensibles) */
+  ip: text("ip"),
+}, (t) => [index("journal_date_idx").on(t.date), index("journal_action_date_idx").on(t.action, t.date)]);
 
 // ---------- Lot 2 : réglages, synchronisations, clôtures de caisse ----------
 export const reglages = pgTable("reglages", {
@@ -413,7 +438,7 @@ export const devisLignes = pgTable("devis_lignes", {
   designation: text("designation").notNull(),
   quantite: integer("quantite").notNull(),
   prixUnitaireHt: integer("prix_unitaire_ht").notNull(),
-});
+}, (t) => [index("devis_lignes_devis_idx").on(t.devisId)]);
 
 /** Contrat de réassort récurrent (recharges de diffuseurs d'un hôtel, réassort revendeur). */
 export const reassorts = pgTable("reassorts", {
