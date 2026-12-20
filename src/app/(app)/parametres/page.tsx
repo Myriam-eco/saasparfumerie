@@ -45,6 +45,8 @@ export default async function ParametresPage({ searchParams }: PageProps<"/param
       </div>
       <div><label className="etiquette">Adresse</label><input name="adresse" defaultValue={l?.adresse ?? ""} className="champ" /></div>
       <div><label className="etiquette">Ville</label><input name="ville" defaultValue={l?.ville ?? ""} className="champ" /></div>
+      <div><label className="etiquette">Zone</label><input name="zone" defaultValue={l?.zone ?? ""} className="champ" placeholder="Île-de-France, Europe…" /></div>
+      <div><label className="etiquette">Pays</label><input name="pays" defaultValue={l?.pays ?? "France"} className="champ" /></div>
       <div className="sm:col-span-2">
         <label className="etiquette">Revendeur (dépôt-vente)</label>
         <select name="clientId" defaultValue={l?.clientId ?? ""} className="champ"><option value="">–</option>{revendeurs.map((r) => <option key={r.id} value={r.id}>{r.nom}</option>)}</select>

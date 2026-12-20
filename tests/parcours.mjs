@@ -180,6 +180,101 @@ ok((await sql`select count(*)::int n from clotures`)[0].n >= 1, "clôture de cai
 const fec = await ctx.request.get(`${B}/api/exports/fec?societe=1`);
 ok(fec.ok() && (await fec.text()).startsWith("JournalCode\tJournalLib"), "export FEC");
 
+// 8 septies. Hôtels : devis, acceptation en commande, réassort
+const marais = (await sql`select id from clients where nom like 'Hôtel particulier Le Marais%'`)[0].id;
+const recAv = await stock("GAM-REC-1-120", 2);
+await p.goto(`${B}/hotels/devis/nouveau?client=${marais}`);
+const rec = (await sql`select id from variantes where sku='GAM-REC-1-120'`)[0].id;
+await p.selectOption("select[aria-label=Article]", String(rec));
+await p.fill("input[aria-label=Quantité]", "2");
+await p.fill("#objet", "Recharges test");
+await p.click("button:has-text('Créer le devis')");
+await p.waitForURL(/\/hotels\/devis\/\d+$/);
+const idDevis = p.url().match(/devis\/(\d+)/)[1];
+ok((await sql`select total_ht from devis where id = ${idDevis}`)[0].total_ht === 2 * Math.round(3990 / 2.4), "devis créé au tarif professionnel HT");
+await p.click("button:has-text('Envoyer le devis')");
+await p.waitForSelector("form [role=status]");
+ok((await sql`select statut from devis where id = ${idDevis}`)[0].statut === "envoye", "devis envoyé (e-mail simulé sans messagerie)");
+const devisPdf = await ctx.request.get(`${B}/api/devis/${idDevis}/pdf`);
+ok(devisPdf.ok() && devisPdf.headers()["content-type"] === "application/pdf", "devis PDF généré");
+await p.click("button:has-text('Transformer en commande')");
+await p.waitForURL(/\/ventes\/\d+\?ok=1/);
+const cmd = (await sql`select v.canal, v.statut, v.numero_facture, v.total_ht from ventes v join devis d on d.vente_id = v.id where d.id = ${idDevis}`)[0];
+ok(cmd?.canal === "hotel" && cmd.statut === "a_payer" && cmd.numero_facture?.startsWith("F-"), "devis accepté : commande hôtel facturée");
+ok((await stock("GAM-REC-1-120", 2)) === recAv - 2, "stock de l'atelier sorti pour la commande hôtel");
+const reas = (await sql`select id, prochaine_date::text d from reassorts where actif order by prochaine_date limit 1`)[0];
+await p.goto(B + "/hotels?onglet=reassorts");
+await p.locator("button:has-text('Générer la commande')").first().click();
+await p.waitForSelector("form [role=status], form [role=alert]");
+ok((await sql`select prochaine_date::text d from reassorts where id = ${reas.id}`)[0].d > reas.d, "réassort généré et prochain envoi reprogrammé");
+
+// 8 octies. Relevés des revendeurs sans connexion : Excel et CSV avec facturation du dépôt
+const { deflateRawSync, crc32 } = await import("node:zlib");
+const zip = (fichiers) => {
+  const locaux = [], centraux = []; let pos = 0;
+  for (const [nom, texte] of Object.entries(fichiers)) {
+    const brut = Buffer.from(texte), comp = deflateRawSync(brut), n = Buffer.from(nom), crc = crc32(brut);
+    const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(8, 8); h.writeUInt32LE(crc, 14); h.writeUInt32LE(comp.length, 18); h.writeUInt32LE(brut.length, 22); h.writeUInt16LE(n.length, 26);
+    const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(20, 4); c.writeUInt16LE(20, 6); c.writeUInt16LE(8, 10); c.writeUInt32LE(crc, 16); c.writeUInt32LE(comp.length, 20); c.writeUInt32LE(brut.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(pos, 42);
+    locaux.push(h, n, comp); centraux.push(c, n); pos += 30 + n.length + comp.length;
+  }
+  const cd = Buffer.concat(centraux), e = Buffer.alloc(22);
+  e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(centraux.length / 2, 8); e.writeUInt16LE(centraux.length / 2, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(pos, 16);
+  return Buffer.concat([...locaux, cd, e]);
+};
+const xlsx = zip({
+  "xl/workbook.xml": '<workbook xmlns:r="r"><sheets><sheet name="Relevé" sheetId="1" r:id="rId1"/></sheets></workbook>',
+  "xl/_rels/workbook.xml.rels": '<Relationships><Relationship Id="rId1" Type="worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+  "xl/sharedStrings.xml": "<sst><si><t>Référence</t></si><si><t>Vendus</t></si><si><t>Stock restant</t></si><si><t>GAM-PAL-100</t></si><si><t>INCONNU-1</t></si></sst>",
+  "xl/worksheets/sheet1.xml": '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c><c r="C1" t="s"><v>2</v></c></row><row r="2"><c r="A2" t="s"><v>3</v></c><c r="B2"><v>4</v></c><c r="C2"><v>2</v></c></row><row r="3"><c r="A3" t="s"><v>4</v></c><c r="B3"><v>1</v></c></row></sheetData></worksheet>',
+});
+const niche = (await sql`select id from clients where nom like 'Parfumerie de niche%'`)[0].id;
+await p.goto(B + "/connexions");
+await p.selectOption("#clientIdReleve", String(niche));
+await p.setInputFiles("#fichierReleve", { name: "releve.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: xlsx });
+await p.click("button:has-text('Importer le relevé')");
+await p.waitForSelector("form [role=status], form [role=alert]");
+ok((await sql`select s.quantite_vendue q, s.stock_restant r from sellout_revendeurs s join variantes v on v.id = s.variante_id where s.client_id = ${niche} and v.sku = 'GAM-PAL-100'`)[0]?.q === 4, "relevé Excel du revendeur importé (référence inconnue signalée)");
+ok(await p.isVisible("text=INCONNU-1"), "référence inconnue du relevé signalée");
+const concept = (await sql`select id from clients where nom like 'Concept-store partenaire%'`)[0].id;
+const enDepot = (await sql`select v.sku, s.quantite from stocks s join variantes v on v.id = s.variante_id where s.lieu_id = 4 and s.quantite > 0 and v.prix_revendeur_ht is not null order by v.sku limit 1`)[0];
+const nbDepot = (await sql`select count(*)::int n from ventes where source = 'depot'`)[0].n;
+await p.goto(B + "/connexions");
+await p.selectOption("#clientIdReleve", String(concept));
+await p.setInputFiles("#fichierReleve", { name: "releve.csv", mimeType: "text/csv", buffer: Buffer.from(`sku;vendus;stock_restant\n${enDepot.sku};1;${enDepot.quantite - 1}\n`) });
+await p.click("button:has-text('Importer le relevé')");
+await p.waitForSelector("form [role=status], form [role=alert]");
+ok((await sql`select count(*)::int n from ventes where source = 'depot'`)[0].n === nbDepot + 1 && (await stock(enDepot.sku, 4)) === enDepot.quantite - 1, "relevé CSV d'un dépôt-vente : facturé et sorti du stock du dépôt");
+
+// 8 nonies. Salons, partenaires et pilotage
+await p.goto(B + "/evenements/1");
+await p.fill("#nomC", "Hôtel test salon");
+await p.selectOption("#typeC", "hotel");
+await p.fill("#emailC", "test@hotel-salon.fr");
+await p.click("button:has-text('Ajouter')");
+await p.waitForSelector("form [role=status], form [role=alert]");
+const contact = (await sql`select id, evenement_id, pipeline_statut from clients where nom = 'Hôtel test salon'`)[0];
+ok(contact?.evenement_id === 1 && contact.pipeline_statut === "contacte", "contact pris sur un salon ajouté au suivi des partenaires");
+await p.goto(`${B}/partenaires/${contact.id}`);
+await p.fill("#note", "Rendez-vous de présentation");
+await p.fill("#prochaineAction", "Envoyer des échantillons");
+await p.fill("#dateProchaineAction", "2030-01-15");
+await p.click("button:has-text(\"Enregistrer l'échange\")");
+await p.waitForSelector("form [role=status], form [role=alert]");
+ok((await sql`select count(*)::int n from activites_partenaires where client_id = ${contact.id} and date_prochaine_action = '2030-01-15'`)[0].n === 1, "échange et prochaine action enregistrés");
+await p.goto(B + "/pilotage?pilote=1");
+ok(await p.isVisible("text=Rotation du stock") && (await p.locator("tbody tr:has-text('suivi')").count()) === 10, "pilotage : 10 références en suivi rapproché");
+const exp = await ctx.request.get(`${B}/api/exports/pilotage?jours=30`);
+ok(exp.ok() && (await exp.text()).includes("Stock propre"), "export CSV du pilotage");
+await p.goto(B + "/pilotage/fiabilite");
+ok(await p.isVisible("text=Score de fiabilité") && await p.isVisible("text=Règles de mise à jour"), "écran de fiabilité des données");
+await p.goto(B + "/pilotage/synthese");
+ok(await p.isVisible("text=Par canal"), "synthèse du mois");
+await p.goto(B + "/");
+ok(await p.isVisible("text=À traiter"), "alertes automatiques sur le tableau de bord");
+const cron = await ctx.request.get(`${B}/api/cron/synthese`);
+ok(cron.status() === 401, "synthèse automatique protégée par CRON_SECRET");
+
 // 9. Rôle conseiller
 await login("conseil@gamalion.fr");
 ok(p.url().endsWith("/ventes"), "conseiller redirigé vers les ventes");
@@ -196,6 +291,10 @@ await p.goto(B + "/stocks");
 ok(p.url().includes("refus=1"), "comptable sans accès aux stocks");
 await p.goto(B + "/finance");
 ok(p.url().endsWith("/finance"), "comptable accède à la finance");
+await p.goto(B + "/pilotage");
+ok(p.url().endsWith("/pilotage"), "comptable accède au pilotage");
+await p.goto(B + "/hotels");
+ok(p.url().includes("refus=1"), "comptable sans accès aux devis hôtels");
 
 if (errs.length) { echecs++; console.log("Erreurs JavaScript :", errs); }
 await b.close(); await sql.end();

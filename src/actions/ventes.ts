@@ -18,7 +18,7 @@ const Ligne = z.object({
   remisePct: z.coerce.number().int().min(0).max(100).default(0),
 });
 const Vente = z.object({
-  canal: z.enum(["boutique", "eshop", "revendeur", "salon"]),
+  canal: z.enum(["boutique", "eshop", "revendeur", "hotel", "salon"]),
   lieuId: z.coerce.number().int().positive(),
   clientId: z.coerce.number().int().positive().nullable(),
   moyenPaiement: z.string().max(40),
@@ -76,8 +76,9 @@ export async function creerVente(_: VenteState, formData: FormData): Promise<Ven
       const totalTtc = [...lignes.values()].reduce((s, l) => s + montant(l), 0);
       const coutTotal = [...lignes.values()].reduce((s, l) => s + (couts.get(l.varianteId) ?? 0) * l.quantite, 0);
       const numero = await prochainNumero(tx, "V", "ventes");
-      const facture = data.canal === "revendeur" ? await prochainNumeroFacture(tx) : null;
-      const echeance = data.canal === "revendeur" ? new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10) : null;
+      const b2b = data.canal === "revendeur" || data.canal === "hotel";
+      const facture = b2b ? await prochainNumeroFacture(tx) : null;
+      const echeance = b2b ? new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10) : null;
       const [v] = await tx.insert(schema.ventes).values({
         numeroFacture: facture, echeance,
         numero, canal: data.canal, lieuId: data.lieuId, clientId: data.clientId, userId: user.id, totalTtc, totalHt: htDepuisTtc(totalTtc), coutTotal,
@@ -88,7 +89,7 @@ export async function creerVente(_: VenteState, formData: FormData): Promise<Ven
         venteId: v.id, varianteId: l.varianteId, quantite: l.quantite, prixUnitaireTtc: l.prixUnitaireTtc, remisePct: l.remisePct, coutUnitaire: couts.get(l.varianteId) ?? 0,
       })));
       for (const l of lignes.values()) {
-        await sortieVente(tx, { varianteId: l.varianteId, quantite: l.quantite, lieuId: data.lieuId, reference: numero, userId: user.id, echantillons: data.canal !== "revendeur" });
+        await sortieVente(tx, { varianteId: l.varianteId, quantite: l.quantite, lieuId: data.lieuId, reference: numero, userId: user.id, echantillons: !b2b });
       }
       if ([...lignes.values()].some((l) => l.remisePct > 10)) {
         await tx.insert(schema.journal).values({ userId: user.id, action: "remise_exceptionnelle", details: { numero, lignes: [...lignes.values()] } });

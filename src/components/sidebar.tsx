@@ -5,12 +5,12 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
   LayoutDashboard, Receipt, Users, Sparkles, Boxes, ArrowLeftRight, ShoppingBag, Truck, Settings, LogOut, Menu, X,
-  Landmark, Wallet, Store, FlaskConical, Plug,
+  Landmark, Wallet, Store, FlaskConical, Plug, Gauge, CalendarRange, ShieldCheck, Hotel, Handshake, CalendarDays,
 } from "lucide-react";
 import type { NavItem } from "./nav";
 import { logout } from "@/actions/auth";
 
-const ICONS = { LayoutDashboard, Receipt, Users, Sparkles, Boxes, ArrowLeftRight, ShoppingBag, Truck, Settings, Landmark, Wallet, Store, FlaskConical, Plug } as const;
+const ICONS = { LayoutDashboard, Receipt, Users, Sparkles, Boxes, ArrowLeftRight, ShoppingBag, Truck, Settings, Landmark, Wallet, Store, FlaskConical, Plug, Gauge, CalendarRange, ShieldCheck, Hotel, Handshake, CalendarDays } as const;
 
 type Props = {
   sections: { titre: string; items: NavItem[] }[];

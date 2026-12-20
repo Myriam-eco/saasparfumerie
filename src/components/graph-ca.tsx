@@ -6,6 +6,7 @@ const SERIES = [
   { key: "boutique", label: "Boutique", couleur: "#141311" },
   { key: "eshop", label: "E-shop", couleur: "#a8864d" },
   { key: "revendeur", label: "Revendeurs", couleur: "#d9c39a" },
+  { key: "hotel", label: "Hôtels", couleur: "#5b6b7a" },
   { key: "salon", label: "Salons", couleur: "#8a9a8e" },
 ] as const;
 
@@ -13,7 +14,7 @@ const MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août"
 const libelle = (m: string) => `${MOIS[Number(m.slice(5, 7)) - 1]} ${m.slice(2, 4)}`;
 const euros = (v: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR", maximumFractionDigits: 0 }).format(v);
 
-export function GraphCA({ data }: { data: { mois: string; boutique: number; eshop: number; revendeur: number; salon: number }[] }) {
+export function GraphCA({ data }: { data: { mois: string; boutique: number; eshop: number; revendeur: number; hotel: number; salon: number }[] }) {
   const presentes = SERIES.filter((s) => data.some((d) => d[s.key] > 0));
   return (
     <div>
